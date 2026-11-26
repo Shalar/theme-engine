@@ -1,0 +1,57 @@
+{
+  "name": "@diademwom/theme-engine",
+  "version": "0.2.0",
+  "description": "Typed, validated runtime themes from untrusted DTCG 2025.10 JSON, with CSS custom property output.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "registry": "https://registry.example.invalid/"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:node": "vitest run --project node",
+    "test:browser": "vitest run --project browser",
+    "check:dts": "node scripts/check-dts.mjs",
+    "size": "node scripts/size.mjs",
+    "verify": "npm run typecheck && npm run lint && npm run build && npm run check:dts && npm test && npm run size",
+    "prepublishOnly": "npm run verify"
+  },
+  "dependencies": {
+    "@terrazzo/parser": "2.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@vitest/browser-playwright": "5.1.0",
+    "esbuild": "0.28.2",
+    "eslint": "10.14.0",
+    "fast-check": "4.10.2",
+    "playwright": "1.65.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "vitest": "5.1.0"
+  }
+}

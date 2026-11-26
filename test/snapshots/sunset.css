@@ -1,0 +1,10 @@
+[data-theme="sunset"] {
+  --border-card: 2px dashed oklch(0.7 0.15 60);
+  --color-accent: oklch(0.7 0.15 60);
+  --color-primary: rgb(229.5 89.25 25.5);
+  --color-surface: rgb(255 247.35 234.6);
+  --color-text: rgb(38.25 25.5 12.75);
+  --radius-button: 999px;
+  --radius-card: 0.75rem;
+  --shadow-card: 0px 1px 2px 0px rgb(76.5 25.5 0 / 0.25), inset 0px 0px 0px 1px rgb(255 255 255 / 0.5);
+}

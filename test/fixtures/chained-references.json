@@ -1,0 +1,22 @@
+{
+  "color": {
+    "$type": "color",
+    "primary": {
+      "$value": "{color.accent}"
+    },
+    "accent": {
+      "$value": "{color.text}"
+    },
+    "text": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.2,
+          0.2,
+          0.6
+        ],
+        "alpha": 1
+      }
+    }
+  }
+}

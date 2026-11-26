@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.tgz
+test/__screenshots__/
+.vitest-attachments/
