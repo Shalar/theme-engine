@@ -1,9 +1,26 @@
 {
   "name": "@diademwom/theme-engine",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Typed, validated runtime themes from untrusted DTCG 2025.10 JSON, with CSS custom property output.",
+  "author": "Shalar",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Shalar/theme-engine.git"
+  },
+  "homepage": "https://github.com/Shalar/theme-engine#readme",
+  "bugs": {
+    "url": "https://github.com/Shalar/theme-engine/issues"
+  },
+  "keywords": [
+    "theme",
+    "design-tokens",
+    "dtcg",
+    "css-custom-properties",
+    "security",
+    "terrazzo"
+  ],
   "sideEffects": false,
   "exports": {
     ".": {
@@ -20,13 +37,15 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "CHANGELOG.md"
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "publishConfig": {
-    "registry": "https://registry.example.invalid/"
+    "access": "public"
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",

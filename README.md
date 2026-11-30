@@ -13,7 +13,9 @@ Neither has a framework dependency or uses Node-only APIs. Storing and uploading
 npm install @diademwom/theme-engine
 ```
 
-ESM only. Requires Node 20 or later, or a modern browser. If you bundle the *full* engine for the browser, mark `node:*` as external, because Terrazzo contains a lazy `node:fs` import that this engine never calls. Vite handles this automatically; with esbuild, use `--external:node:*`. The runtime entry doesn't need this.
+ESM only. Requires Node 22 or later, or a modern browser. If you bundle the *full* engine for the browser, mark `node:*` as external, because Terrazzo contains a lazy `node:fs` import that this engine never calls. Vite handles this automatically; with esbuild, use `--external:node:*`. The runtime entry doesn't need this.
+
+**Why `@terrazzo/parser` is pinned to an exact version.** The engine follows that version's declarations and behaviour (see [docs/SPIKE.md](docs/SPIKE.md)), and themes are treated as hostile, so a parser update is tested before it ships rather than picked up by a range. Parser fixes, security fixes included, arrive as theme-engine patch releases.
 
 ## Usage
 
@@ -184,3 +186,7 @@ npm test         # both Vitest projects; or test:node / test:browser
 ```
 
 Browser tests use Playwright's Chromium: run `npx playwright install chromium-headless-shell` once. `npm run size` fails if the runtime goes over 11 KiB gzip or the full engine over 75 KiB. Findings from the parser spike are in [docs/SPIKE.md](docs/SPIKE.md); changes are in [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

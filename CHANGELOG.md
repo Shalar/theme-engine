@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1
+
+First public release on npmjs.
+
+- Licensed under MIT (previously unlicensed); adds LICENSE, repository, homepage, issue links and keywords.
+- `publishConfig` no longer points at a private registry; the package is published with `access: public`.
+- Requires Node 22 or later (Node 20 has reached end of life).
+- The README explains why `@terrazzo/parser` stays pinned to an exact version.
+
 ## 0.2.0
 
 Security-first hardening for themes from third parties that an admin may install without reading.

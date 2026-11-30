@@ -36,7 +36,7 @@ Terrazzo works as the parser. It parses an in-memory DTCG document in Node and i
 - **The engine evaluates the resolver document itself and hands Terrazzo one merged token tree per variant.** The resolver format is the handoff's chosen document shape and is supported as specified (inline sets and modifiers, `#/sets/…` and `#/modifiers/…` references). The reason is inheritance: a child theme's layers have to be applied after all of its base's layers, and Terrazzo's resolver can't express a modifier that appears in two places in `resolutionOrder`. Evaluating it in the engine also gives every diagnostic a token path. Terrazzo still parses, validates and resolves aliases for every variant.
 - **Only inline sources are supported.** A `sources` entry that points to another file is rejected, because themes have to be self-contained. Group `$extends` and `$ref` inside token values are also rejected as unsupported, rather than silently ignored.
 - **The CSS prefix is an engine option (`cssPrefix`)**, not a `toCss` option, so that `cssVar` and `toCss` always agree. `toCss` keeps the `selector` option.
-- **Package scope is `@diademwom`**, not `@diadem`, to match the existing Verdaccio mapping in `~/.npmrc`.
+- **Package scope is `@diademwom`**, not `@diadem`, the same scope as the maintainer's other packages.
 - **ID tokens use DTCG `$type: "string"`.** DTCG has no ID type, so the contract restricts the allowed values.
 
 ## Bundle size
