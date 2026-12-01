@@ -26,6 +26,8 @@ jobs:
       # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install --global npm@11
       - run: npm ci
+      # prepublishOnly runs the full verify, which includes the Chromium tests.
+      - run: npx playwright install --with-deps chromium-headless-shell
       - name: The tag must match package.json
         run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
       - run: npm publish --provenance --access public

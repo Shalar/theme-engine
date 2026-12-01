@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- First release published from GitHub Actions with npm trusted publishing (provenance attached).
+- The parser notes are now docs/DESIGN.md. No code changes.
+
 ## 0.2.1
 
 First public release on npmjs.

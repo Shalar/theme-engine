@@ -1,6 +1,6 @@
 {
   "name": "@diademwom/theme-engine",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Typed, validated runtime themes from untrusted DTCG 2025.10 JSON, with CSS custom property output.",
   "author": "Shalar",
   "type": "module",
