@@ -69,8 +69,10 @@ export interface ThemeLoadSuccess<TTokens extends TokenContract> {
   /** Images supplied with this load, to store under their names (empty unless `images` were passed). */
   readonly images: readonly ThemeImage[];
   /**
-   * Names of images the theme stored under this name had, and this version doesn't: delete them once the
-   * new version is stored. For `validate`, what `load` would make stale.
+   * Names of images the theme stored under this name had, that this version doesn't, and that no loaded
+   * theme still uses (a theme extending this one may keep an inherited image, e.g. when its rebuild
+   * fails). Safe to delete once the new version is stored. For `validate`, what `load` would make stale,
+   * keeping any image another loaded theme uses.
    */
   readonly staleImages: readonly string[];
 }
@@ -121,6 +123,15 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
     return this.enqueue(() => this.loadNow(name, source, options, false));
   }
 
+  /**
+   * Names of every image a loaded theme uses, its own or inherited, sorted. After `unload`, delete a
+   * theme's images (`theme-<name>-*`) only if they aren't listed here: themes that extended it keep
+   * their built versions, inherited images included.
+   */
+  public imagesInUse(): readonly string[] {
+    return [...this.imagesUsedBy(this.names())].sort();
+  }
+
   public override unload(name: string): boolean {
     const removed = super.unload(name);
     if (removed) {
@@ -153,16 +164,31 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
       return built;
     }
     const previous = this.stored(name);
-    const kept = new Set(ownImageNames(built.theme, name));
-    const staleImages = previous === undefined ? [] : ownImageNames(previous, name).filter((image) => !kept.has(image));
-    const loaded = { ok: true, theme: built.theme, errors: [], warnings: built.warnings, images: built.images, staleImages } as const;
+    const kept = new Set(imageNamesOf(built.theme, name));
+    const dropped = previous === undefined ? [] : imageNamesOf(previous, name).filter((image) => !kept.has(image));
+    const loaded = { ok: true, theme: built.theme, errors: [], warnings: built.warnings, images: built.images } as const;
     if (!store) {
-      return { ...loaded, dependents: [] };
+      const inUse = this.imagesUsedBy(this.names().filter((other) => other !== name));
+      return { ...loaded, staleImages: dropped.filter((image) => !inUse.has(image)), dependents: [] };
     }
     this.store(name, built.theme, options.protected === true);
     this.#sources.set(name, { own, options });
     const dependents = await this.rebuildDependents(name);
-    return { ...loaded, dependents };
+    // Only after the rebuilds: a dependent whose rebuild failed keeps its old version and may still use a dropped image.
+    const inUse = this.imagesUsedBy(this.names());
+    return { ...loaded, staleImages: dropped.filter((image) => !inUse.has(image)), dependents };
+  }
+
+  /** Every image name the named loaded themes use, whoever owns it. */
+  private imagesUsedBy(names: readonly string[]): ReadonlySet<string> {
+    const used = new Set<string>();
+    for (const name of names) {
+      const theme = this.stored(name);
+      for (const image of theme === undefined ? [] : imageNamesOf(theme, undefined)) {
+        used.add(image);
+      }
+    }
+    return used;
   }
 
   private checkBase(name: string, base: string | undefined, bag: DiagnosticBag): boolean {
@@ -404,12 +430,12 @@ function composite(top: ColorValue, bottom: ColorValue): ColorValue {
   return new ColorValue('srgb', [t[0] * a + b[0] * (1 - a), t[1] * a + b[1] * (1 - a), t[2] * a + b[2] * (1 - a)]);
 }
 
-/** Saved-icon names of the images a theme owns (not ones it inherits). */
-function ownImageNames<TTokens extends TokenContract>(theme: Theme<TTokens>, name: string): readonly string[] {
+/** Saved-icon names of the images a theme uses: only those `owner` owns, or all of them when `owner` is undefined. */
+function imageNamesOf<TTokens extends TokenContract>(theme: Theme<TTokens>, owner: string | undefined): readonly string[] {
   const names = new Set<string>();
   for (const variant of theme.variants) {
     for (const value of Object.values(theme.resolve(variant.input) as Readonly<Record<string, TokenValue>>)) {
-      if (value instanceof ImageValue && value.owner === name && value.name !== null) {
+      if (value instanceof ImageValue && value.name !== null && (owner === undefined || value.owner === owner)) {
         names.add(value.name);
       }
     }

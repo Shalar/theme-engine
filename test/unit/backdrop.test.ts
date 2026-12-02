@@ -148,6 +148,43 @@ describe('gradients, angles and images', () => {
     expect(again.ok && again.staleImages).toEqual([]);
   });
 
+  test('images a dependent still uses are never reported stale (failed rebuild keeps the old dependent)', async () => {
+    const engine = createBackdropEngine();
+    await engine.load('ocean', oceanBackdrop, { images: 'installed' });
+    // The child refuses low contrast; the new base has it (allowed for the base under 'warn'), so the child's rebuild fails.
+    const child = await engine.load('reef', { color: { accent: { $type: 'color', $value: c(1, 0.5, 0.4) } } }, { extends: 'ocean', contrast: 'reject' });
+    expect(child.errors).toEqual([]);
+    const darkBase = plainTheme();
+    darkBase.color = { $type: 'color', text: { $value: c(0.1, 0.1, 0.1) }, surface: { $value: c(0.05, 0.05, 0.05) }, accent: { $value: c(0.1, 0.1, 0.1) } };
+    const preview = await engine.validate('ocean', darkBase);
+    expect(preview.ok && preview.staleImages).toEqual([]);
+    const replaced = await engine.load('ocean', darkBase);
+    expect(replaced.ok && replaced.dependents.map((dependent) => [dependent.name, dependent.ok])).toEqual([['reef', false]]);
+    expect(replaced.ok && replaced.staleImages).toEqual([]);
+    expect(engine.getToken('reef', 'backdrop.image').name).toBe('theme-ocean-backdrop');
+    expect(engine.imagesInUse()).toEqual(['theme-ocean-backdrop', 'theme-ocean-icon']);
+  });
+
+  test('once no dependent uses them, dropped images are reported stale', async () => {
+    const engine = createBackdropEngine();
+    await engine.load('ocean', oceanBackdrop, { images: 'installed' });
+    await engine.load('reef', { color: { accent: { $type: 'color', $value: c(1, 0.5, 0.4) } } }, { extends: 'ocean' });
+    const replaced = await engine.load('ocean', plainTheme());
+    expect(replaced.ok && replaced.dependents.map((dependent) => dependent.ok)).toEqual([true]);
+    expect(replaced.ok && replaced.staleImages).toEqual(['theme-ocean-backdrop', 'theme-ocean-icon']);
+    expect(engine.imagesInUse()).toEqual([]);
+  });
+
+  test('after unload, imagesInUse still lists images that dependents inherited', async () => {
+    const engine = createBackdropEngine();
+    await engine.load('ocean', oceanBackdrop, { images: 'installed' });
+    await engine.load('reef', { color: { accent: { $type: 'color', $value: c(1, 0.5, 0.4) } } }, { extends: 'ocean' });
+    expect(engine.unload('ocean')).toBe(true);
+    expect(engine.imagesInUse()).toEqual(['theme-ocean-backdrop', 'theme-ocean-icon']);
+    expect(engine.unload('reef')).toBe(true);
+    expect(engine.imagesInUse()).toEqual([]);
+  });
+
   test('invalid gradients and angles are refused', async () => {
     const engine = createBackdropEngine();
     const stops = (...positions: number[]): Json => positions.map((position) => ({ color: c(1, 1, 1), position }));

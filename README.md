@@ -202,14 +202,19 @@ if (!bundle.ok) return showErrors(bundle.errors);
 const result = await themes.load('ocean', bundle.theme, { images: bundle.images, contrast: 'reject' });
 if (result.ok) {
   for (const image of result.images) await icons.save(image.name, image.contentType, image.bytes); // theme-ocean-backdrop, …
-  for (const name of result.staleImages) await icons.delete(name); // images the previous version had
+  for (const name of result.staleImages) await icons.delete(name); // dropped images no loaded theme still uses
 }
+
+// Uninstalling: themes that extended this one keep inherited images, so delete only unused ones.
+themes.unload('ocean');
+const inUse = new Set(themes.imagesInUse());
+for (const name of ['theme-ocean-backdrop', 'theme-ocean-icon']) if (!inUse.has(name)) await icons.delete(name);
 
 // After a restart, reload stored themes without their image files:
 await themes.load('ocean', storedJson, { images: 'installed' });
 ```
 
-The app stores and serves the images (for example as saved icons, through its icon cache) and deletes `theme-<name>-*` when it uninstalls a theme. Visitors' browsers only ever load images from the app itself.
+The app stores and serves the images (for example as saved icons, through its icon cache), and deletes them when nothing uses them any more. `staleImages` and `imagesInUse()` account for themes that inherit a base theme's images. Visitors' browsers only ever load images from the app itself.
 
 Every image the theme uses must be in the bundle (`missing-image`), and every image in the bundle must be used (`unused-image`). `load` only accepts images that came from `readThemeBundle`.
 
