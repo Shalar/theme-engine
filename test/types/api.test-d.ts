@@ -4,7 +4,11 @@ import {
   defineContract,
   ThemeEngine,
   token,
+  type AngleValue,
   type BorderValue,
+  type GradientValue,
+  type ImageValue,
+  type ThemeImage,
   type ContractTokens,
   type ColorValue,
   type DimensionValue,
@@ -120,5 +124,46 @@ describe('compile-time API', () => {
   test('Theme cannot be constructed without the private token', () => {
     // @ts-expect-error -- the constructor needs a token apps cannot obtain
     new Theme(Symbol('x'), {});
+  });
+});
+
+describe('backdrop, gradient and image types', () => {
+  test('new token kinds have typed values', async () => {
+    const { backdropContract } = await import('../helpers/backdrop.js');
+    const engine = new ThemeEngine({ contract: backdropContract });
+    expectTypeOf(engine.getToken('x', 'backdrop.gradient')).toEqualTypeOf<GradientValue>();
+    expectTypeOf(engine.getToken('x', 'backdrop.gradient-angle')).toEqualTypeOf<AngleValue>();
+    expectTypeOf(engine.getToken('x', 'backdrop.image')).toEqualTypeOf<ImageValue>();
+    expectTypeOf(engine.getToken('x', 'backdrop.layout')).toEqualTypeOf<'tile' | 'cover' | 'contain'>();
+    const result = await engine.load('x', {}, { images: 'installed' });
+    if (result.ok) {
+      expectTypeOf(result.images).toEqualTypeOf<readonly ThemeImage[]>();
+      expectTypeOf(result.staleImages).toEqualTypeOf<readonly string[]>();
+    }
+    // @ts-expect-error -- images come from readThemeBundle
+    void engine.load('x', {}, { images: [new Uint8Array()] });
+  });
+
+  test('backdrop and gradient contrast options only accept matching kinds', () => {
+    const specs = {
+      'c.text': token.color(),
+      'c.bg': token.color(),
+      g: token.gradient({ shape: 's', angle: 'a' }),
+      s: token.id(['linear']),
+      a: token.angle(),
+      img: token.image('backdrop'),
+      lay: token.id(['tile']),
+      size: token.dimension(),
+    } as const;
+    defineContract(specs, {
+      contrastPairs: [{ foreground: 'c.text', background: 'g', under: 'c.bg' }],
+      backdrop: { image: 'img', layout: 'lay', tileSize: 'size', gradient: 'g' },
+    });
+    // @ts-expect-error -- a gradient cannot be a foreground
+    defineContract(specs, { contrastPairs: [{ foreground: 'g', background: 'c.bg' }] });
+    // @ts-expect-error -- tileSize must be a dimension token
+    defineContract(specs, { backdrop: { image: 'img', layout: 'lay', tileSize: 'a' } });
+    // @ts-expect-error -- gradient must be a gradient token
+    defineContract(specs, { backdrop: { gradient: 'c.bg' } });
   });
 });

@@ -12,6 +12,8 @@ export interface CollectedToken {
   readonly type: string | undefined;
   readonly value: JsonValue;
   readonly file: string;
+  /** The theme that defined this token. */
+  readonly owner: string;
   readonly pointer: string;
 }
 
@@ -103,6 +105,7 @@ export class TokenCollector {
       type: this.readType(node, pointer, segments) ?? inheritedType,
       value: own(node, '$value') ?? null,
       file: source.file,
+      owner: source.owner,
       pointer: pointerOf([...pointer, '$value']),
     });
     if (this.tokens.size > this.maxTokens) {

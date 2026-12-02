@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import ocean from '../fixtures/ocean.json' with { type: 'json' };
 import sunset from '../fixtures/sunset.json' with { type: 'json' };
+import oceanBackdrop from '../fixtures/ocean-backdrop.json' with { type: 'json' };
 import { defineContract, ThemeEngine, token } from '../../src/index.js';
 import { ThemeRuntime } from '../../src/runtime.js';
+import { createBackdropEngine } from '../helpers/backdrop.js';
 import { contract, createEngine, MemoryLogger } from '../helpers/contract.js';
 
 const cleanups: (() => void)[] = [];
@@ -137,5 +139,33 @@ describe('CSS in a real browser', () => {
     const dark = getComputedStyle(probe({ 'data-theme': 'ocean', 'data-mode': 'dark' }, cssVar));
     expect(dark.color).toBe('rgb(102, 179, 255)');
     expect(dark.backgroundColor).toBe('rgb(10, 18, 31)');
+  });
+});
+
+describe('backdrop CSS in a real browser', () => {
+  test('the backdrop properties compute to an image layer over a gradient, per mode', async () => {
+    const engine = createBackdropEngine();
+    const result = await engine.load('ocean', oceanBackdrop, { images: 'installed' });
+    expect(result.errors).toEqual([]);
+    applyCss(engine.getTheme('ocean').toCss());
+    const element = document.createElement('div');
+    element.style.backgroundImage = 'var(--backdrop-layers)';
+    element.style.backgroundRepeat = 'var(--backdrop-repeat)';
+    element.style.backgroundSize = 'var(--backdrop-size)';
+    element.style.backgroundPosition = 'var(--backdrop-position)';
+    element.setAttribute('data-theme', 'ocean');
+    document.body.append(element);
+    cleanups.push(() => {
+      element.remove();
+    });
+    const light = getComputedStyle(element);
+    expect(light.backgroundImage).toMatch(/^url\("http[^"]+\/api\/icons\/custom\/theme-ocean-backdrop"\), linear-gradient\(135deg, rgb\(255, 255, 255\) 0%, /);
+    expect(light.backgroundRepeat).toBe('repeat, no-repeat');
+    expect(light.backgroundSize).toBe('96px auto, 100% 100%');
+    element.setAttribute('data-mode', 'dark');
+    const dark = getComputedStyle(element);
+    expect(dark.backgroundImage).toMatch(/^url\("[^"]+"\), radial-gradient\(/);
+    expect(dark.backgroundSize).toBe('cover, 100% 100%');
+    expect(dark.backgroundPosition).toBe('50% 50%, 0px 0px');
   });
 });

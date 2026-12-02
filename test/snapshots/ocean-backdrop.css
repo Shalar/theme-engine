@@ -1,0 +1,44 @@
+[data-theme="ocean"] {
+  --backdrop-gradient: linear-gradient(135deg, rgb(255 255 255) 0%, rgb(216.75 237.15 255 / 0.6) 100%);
+  --backdrop-gradient-angle: 135deg;
+  --backdrop-image: url("/api/icons/custom/theme-ocean-backdrop");
+  --backdrop-tile-size: 96px;
+  --brand-icon: url("/api/icons/custom/theme-ocean-icon");
+  --color-accent: rgb(216.75 237.15 255);
+  --color-surface: rgb(255 255 255);
+  --color-text: rgb(12.75 25.5 51);
+  --backdrop-layers: url("/api/icons/custom/theme-ocean-backdrop"), linear-gradient(135deg, rgb(255 255 255) 0%, rgb(216.75 237.15 255 / 0.6) 100%);
+  --backdrop-repeat: repeat, no-repeat;
+  --backdrop-size: 96px, 100% 100%;
+  --backdrop-position: 0 0, 0 0;
+}
+
+[data-theme="ocean"][data-mode="light"] {
+  --backdrop-gradient: linear-gradient(135deg, rgb(255 255 255) 0%, rgb(216.75 237.15 255 / 0.6) 100%);
+  --backdrop-gradient-angle: 135deg;
+  --backdrop-image: url("/api/icons/custom/theme-ocean-backdrop");
+  --backdrop-tile-size: 96px;
+  --brand-icon: url("/api/icons/custom/theme-ocean-icon");
+  --color-accent: rgb(216.75 237.15 255);
+  --color-surface: rgb(255 255 255);
+  --color-text: rgb(12.75 25.5 51);
+  --backdrop-layers: url("/api/icons/custom/theme-ocean-backdrop"), linear-gradient(135deg, rgb(255 255 255) 0%, rgb(216.75 237.15 255 / 0.6) 100%);
+  --backdrop-repeat: repeat, no-repeat;
+  --backdrop-size: 96px, 100% 100%;
+  --backdrop-position: 0 0, 0 0;
+}
+
+[data-theme="ocean"][data-mode="dark"] {
+  --backdrop-gradient: radial-gradient(rgb(10.2 17.85 35.7) 0%, rgb(5.1 25.5 63.75) 70%, rgb(0 12.75 30.6) 100%);
+  --backdrop-gradient-angle: 135deg;
+  --backdrop-image: url("/api/icons/custom/theme-ocean-backdrop");
+  --backdrop-tile-size: 96px;
+  --brand-icon: url("/api/icons/custom/theme-ocean-icon");
+  --color-accent: rgb(216.75 237.15 255);
+  --color-surface: rgb(10.2 17.85 35.7);
+  --color-text: rgb(234.6 242.25 255);
+  --backdrop-layers: url("/api/icons/custom/theme-ocean-backdrop"), radial-gradient(rgb(10.2 17.85 35.7) 0%, rgb(5.1 25.5 63.75) 70%, rgb(0 12.75 30.6) 100%);
+  --backdrop-repeat: no-repeat, no-repeat;
+  --backdrop-size: cover, 100% 100%;
+  --backdrop-position: center, 0 0;
+}

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0
+
+Themes can carry a backdrop image, an icon and gradient backgrounds (Shalar/theme-engine#1).
+
+### Added
+- **Gradients:** `token.gradient({ shape, angle })` (DTCG `gradient`, 2 to 16 stops, aliases allowed in stops), linked to an ID token (`linear`/`radial`) and the new `token.angle()` (DTCG `number`, 0 to 360). CSS is `linear-gradient(135deg, …)` or `radial-gradient(…)`.
+- **Contrast against gradients:** a contrast pair's `background` may be a gradient. Text is checked against every stop, and translucent stops are composited over the pair's `under` color first. Findings name the stop (`ContrastWarning.stop`).
+- **Images:** `token.image('backdrop' | 'icon')`. Themes set the slot name or `"none"`; values are `ImageValue`s named `theme-<theme>-<slot>`. Engine and runtime option `imageUrl` turns names into checked same-origin URLs for `toCss`.
+- **Backdrop:** contract option `backdrop: { image, layout, tileSize, gradient }`. `toCss` writes `--backdrop-layers` (image over gradient), `--backdrop-repeat`, `--backdrop-size` and `--backdrop-position`. Layouts are `tile`, `cover` and `contain`, and each can differ per mode.
+- **Theme bundles:** a new server-side entry, `@diademwom/theme-engine/bundle`. `readThemeBundle(zip)` unpacks a `.zip` (`theme.json`, `backdrop.*`, `icon.*`) in memory, with strict archive rules, zip-bomb and image-size limits, and icon-resolver's image and SVG checks.
+- **Installing images:** `load` and `validate` take `images` (from `readThemeBundle`, or `'installed'` for already-stored images). Results gain `images` (to store) and `staleImages` (to delete; images that a theme extending this one still uses are never listed). `imagesInUse()` lists every image a loaded theme uses, for cleaning up after `unload`. New diagnostic codes: `invalid-bundle`, `invalid-image`, `missing-image` and `unused-image`.
+
+### Fixed
+- **Parser crash on `null` fields (also in 0.2.x).** A `null` inside a shadow, border, typography or gradient value (e.g. `{ "color": null, … }`) made Terrazzo throw. It came back as a `parser-error` rather than saying what was wrong. `null` anywhere in a `$value` is now refused before parsing, as `invalid-value` with a pointer to it. Found by the fuzz tests in CI.
+
+### Changed
+- Runtime size budget raised from 11 to 12.5 KiB gzip (now 11.9 KiB).
+- New dependencies, both pinned exactly and used only by the bundle entry: `@diademwom/icon-resolver` 0.3.4 and `fflate` 0.8.3.
+
 ## 0.2.2
 
 - First release published from GitHub Actions with npm trusted publishing (provenance attached).

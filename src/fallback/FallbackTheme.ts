@@ -1,9 +1,13 @@
 import type { ThemeContract } from '../contract/ThemeContract.js';
 import type { TokenContract, TokenSpec, TokenValue } from '../contract/tokenTypes.js';
+import type { ImageUrlBuilder } from '../css/CssWriter.js';
 import { Theme, THEME_TOKEN } from '../engine/Theme.js';
+import { AngleValue } from '../values/AngleValue.js';
 import { BorderValue } from '../values/BorderValue.js';
 import { ColorValue } from '../values/ColorValue.js';
 import { DimensionValue } from '../values/DimensionValue.js';
+import { GradientValue } from '../values/GradientValue.js';
+import { NO_IMAGE } from '../values/ImageValue.js';
 import { ShadowValue } from '../values/ShadowValue.js';
 import { TypographyValue } from '../values/TypographyValue.js';
 
@@ -16,11 +20,20 @@ const NEUTRAL = new ColorValue('srgb', [0.5, 0.5, 0.5]);
 const ZERO = new DimensionValue(0, 'px');
 
 function neutralValue(path: string, spec: TokenSpec, roles: ReadonlyMap<string, 'foreground' | 'background'>): TokenValue {
+  const role = roles.get(path);
+  const color = role === 'foreground' ? NEUTRAL_FOREGROUND : role === 'background' ? NEUTRAL_BACKGROUND : NEUTRAL;
   switch (spec.kind) {
-    case 'color': {
-      const role = roles.get(path);
-      return role === 'foreground' ? NEUTRAL_FOREGROUND : role === 'background' ? NEUTRAL_BACKGROUND : NEUTRAL;
-    }
+    case 'color':
+      return color;
+    case 'angle':
+      return new AngleValue(180);
+    case 'gradient':
+      return new GradientValue([
+        { color, position: 0 },
+        { color, position: 1 },
+      ]);
+    case 'image':
+      return NO_IMAGE;
     case 'dimension':
       return ZERO;
     case 'shadow':
@@ -43,14 +56,17 @@ function neutralValue(path: string, spec: TokenSpec, roles: ReadonlyMap<string, 
 export function createFallbackTheme<TTokens extends TokenContract>(
   contract: ThemeContract<TTokens>,
   cssPrefix: string | undefined,
+  imageUrl: ImageUrlBuilder | undefined,
 ): Theme<TTokens> {
   const roles = new Map<string, 'foreground' | 'background'>();
   for (const pair of contract.contrastPairs) {
     if (!roles.has(pair.foreground)) {
       roles.set(pair.foreground, 'foreground');
     }
-    if (!roles.has(pair.background)) {
-      roles.set(pair.background, 'background');
+    for (const background of [pair.background, pair.under]) {
+      if (background !== undefined && !roles.has(background)) {
+        roles.set(background, 'background');
+      }
     }
   }
   const values = new Map<string, TokenValue>();
@@ -68,6 +84,7 @@ export function createFallbackTheme<TTokens extends TokenContract>(
     variants: [Object.freeze({ id: 'default', input: Object.freeze({}), isDefault: true })],
     values: new Map([['default', values]]),
     cssPrefix,
+    imageUrl,
     isFallback: true,
   });
 }

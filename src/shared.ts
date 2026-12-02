@@ -1,14 +1,28 @@
 // Exports shared by the full engine (index) and the parser-free runtime entry point.
-export { COLOR_SCHEMES, defineContract, DEFAULT_MIN_CONTRAST, ThemeContract } from './contract/ThemeContract.js';
-export type { ContractOptions, ContractTokens, ContrastPair, TokenSpecMap, TokensOf } from './contract/ThemeContract.js';
+export { BACKDROP_LAYOUTS, BACKDROP_PROPERTIES, COLOR_SCHEMES, defineContract, DEFAULT_MIN_CONTRAST, ThemeContract } from './contract/ThemeContract.js';
+export type {
+  BackdropLayout,
+  BackdropOptions,
+  ContractOptions,
+  ContractTokens,
+  ContrastPair,
+  ResolvedBackdrop,
+  TokenSpecMap,
+  TokensOf,
+} from './contract/ThemeContract.js';
+export type { ImageUrlBuilder } from './css/CssWriter.js';
 export { token } from './contract/tokenTypes.js';
 export type {
+  AngleSpec,
   BorderSpec,
   ColorSpec,
   ColorTokenPath,
   CssTokenPath,
   DimensionSpec,
+  GradientSpec,
+  GradientTokenPath,
   IdSpec,
+  ImageSpec,
   ResolvedTokens,
   ShadowSpec,
   SpecValue,

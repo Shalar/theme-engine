@@ -69,6 +69,27 @@ describe('safety rules', () => {
     expect(space[0]?.message).toContain('Unsupported color space');
   });
 
+  test('null inside a composite value is refused before the parser sees it', async () => {
+    const color = { colorSpace: 'srgb', components: [0, 0, 0] };
+    const px = { value: 1, unit: 'px' };
+    const shadow = { color, offsetX: px, offsetY: px, blur: px, spread: px };
+    // Each of these made Terrazzo 2.10 throw (a parser-error); the first was found by fuzzing in CI.
+    const cases: [string, unknown, string][] = [
+      ['shadow', { 0: null }, '/shadow/card/$value/0'],
+      ['shadow', { ...shadow, color: null }, '/shadow/card/$value/color'],
+      ['shadow', [shadow, { ...shadow, offsetX: null }], '/shadow/card/$value/1/offsetX'],
+      ['border', { color, width: null, style: 'solid' }, '/border/card/$value/width'],
+      ['border', { color: null, width: px, style: 'solid' }, '/border/card/$value/color'],
+      ['border', { color, width: px, style: null }, '/border/card/$value/style'],
+    ];
+    for (const [group, value, pointer] of cases) {
+      const errors = await errorsFor(merged(sunsetTheme(), { [group]: { card: { $value: value as never } } }));
+      expect(errors.map((error) => error.code), JSON.stringify(value)).toEqual(['invalid-value']);
+      expect(errors[0]).toMatchObject({ tokenPath: `${group}.card`, pointer });
+      expect(errors[0]?.message).toMatch(/null is not a valid value/);
+    }
+  });
+
   test('a __proto__ key does not pollute prototypes', async () => {
     await createEngine().load('unsafe', JSON.parse('{"__proto__": {"polluted": true}}') as unknown);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();

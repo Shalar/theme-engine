@@ -1,6 +1,6 @@
 import type { ThemeContract } from '../contract/ThemeContract.js';
 import type { TokenContract, TokenValue } from '../contract/tokenTypes.js';
-import { escapeText, quote, type DiagnosticBag } from '../diagnostics.js';
+import { escapeText, pointerOf, quote, type DiagnosticBag } from '../diagnostics.js';
 import { isJsonArray, isJsonObject, own, type JsonValue } from '../json.js';
 import { COLOR_SPACES } from '../values/ColorValue.js';
 import { DIMENSION_UNITS } from '../values/DimensionValue.js';
@@ -23,6 +23,12 @@ function shapeProblem(dtcgType: string, value: JsonValue): string | undefined {
   switch (dtcgType) {
     case 'string':
       return typeof value === 'string' ? undefined : 'Expected a string.';
+    case 'number':
+      return typeof value === 'number' ? undefined : 'Expected a number.';
+    case 'gradient':
+      return isJsonArray(value) && value.length > 0 && value.every((stop) => isJsonObject(stop))
+        ? undefined
+        : 'Expected a gradient: a non-empty array of { color, position } stops.';
     case 'shadow':
       return isObject || (isJsonArray(value) && value.length > 0 && value.every((layer) => isJsonObject(layer) || aliasTarget(layer) !== undefined))
         ? undefined
@@ -48,6 +54,30 @@ function shapeProblem(dtcgType: string, value: JsonValue): string | undefined {
     default:
       return isObject ? undefined : `Expected a ${dtcgType} object.`;
   }
+}
+
+/**
+ * Where a `null` sits inside a token value, as path segments, or `undefined` if there is none. DTCG never
+ * uses `null`, and Terrazzo 2.10 throws on it as a field of a composite value (shadow, border,
+ * typography, gradient stop), so it is refused before parsing. Iterative, like `referencesIn`.
+ */
+function nullPath(value: JsonValue): readonly (string | number)[] | undefined {
+  const stack: { readonly value: JsonValue; readonly path: readonly (string | number)[] }[] = [{ value, path: [] }];
+  for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
+    if (item.value === null) {
+      return item.path;
+    }
+    if (isJsonArray(item.value)) {
+      const path = item.path;
+      item.value.forEach((child, index) => stack.push({ value: child, path: [...path, index] }));
+    } else if (isJsonObject(item.value)) {
+      const path = item.path;
+      for (const [key, child] of Object.entries(item.value)) {
+        stack.push({ value: child, path: [...path, key] });
+      }
+    }
+  }
+  return undefined;
 }
 
 /** Produces the validated token values for one variant, or reports why it can't. */
@@ -101,7 +131,7 @@ export class VariantResolver<TTokens extends TokenContract> {
         throw new Error(`Parser output is missing ${path}.`);
       }
       try {
-        values.set(path, convertValue(spec, parsed.value));
+        values.set(path, convertValue(spec, parsed.value, collected.get(path)?.owner));
       } catch (error: unknown) {
         if (!(error instanceof ValueError)) {
           throw error;
@@ -141,6 +171,29 @@ export class VariantResolver<TTokens extends TokenContract> {
           message: `Token ${quote(token.path)} must be of type "${expected}", not ${quote(token.type)}.`,
           tokenPath: token.path,
           pointer: token.pointer,
+          variant,
+        });
+        continue;
+      }
+      if (this.contract.specOf(token.path)?.kind === 'image' && aliasTarget(token.value) !== undefined) {
+        ok = false;
+        this.bag.error({
+          code: 'invalid-value',
+          message: `Token ${quote(token.path)}: image tokens cannot be aliases; set the slot name or "none".`,
+          tokenPath: token.path,
+          pointer: token.pointer,
+          variant,
+        });
+        continue;
+      }
+      const nullAt = nullPath(token.value);
+      if (nullAt !== undefined) {
+        ok = false;
+        this.bag.error({
+          code: 'invalid-value',
+          message: `Token ${quote(token.path)}: null is not a valid value${nullAt.length === 0 ? '' : ` (at ${pointerOf(nullAt)})`}.`,
+          tokenPath: token.path,
+          pointer: `${token.pointer}${pointerOf(nullAt)}`,
           variant,
         });
         continue;

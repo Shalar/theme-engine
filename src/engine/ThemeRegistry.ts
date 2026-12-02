@@ -1,6 +1,6 @@
 import type { ThemeContract } from '../contract/ThemeContract.js';
 import type { TokenContract, TokenPath, TokenSelection, TokenValue } from '../contract/tokenTypes.js';
-import { assertPrefix } from '../css/CssWriter.js';
+import { assertPrefix, type ImageUrlBuilder } from '../css/CssWriter.js';
 import { quote, type DiagnosticBag } from '../diagnostics.js';
 import { ThemeConfigError, UnknownTokenError } from '../errors/errors.js';
 import { createFallbackTheme } from '../fallback/FallbackTheme.js';
@@ -20,6 +20,12 @@ export interface ThemeRegistryOptions<TTokens extends TokenContract> {
   readonly defaultTheme?: string;
   /** Prefix for CSS variable names, e.g. `app` gives `--app-color-primary`. Applies to `cssVar` and `toCss`. */
   readonly cssPrefix?: string;
+  /**
+   * Builds the URL each theme image is served from, given its saved-icon name (`theme-<theme>-<slot>`),
+   * e.g. `name => \`/api/icons/custom/${name}\``. It must return a same-origin path. Without it, `toCss`
+   * leaves images out.
+   */
+  readonly imageUrl?: ImageUrlBuilder;
   readonly limits?: Partial<ThemeLimits>;
   /** Receives the one-time developer warning about the built-in fallback. Defaults to `console.warn`. */
   readonly logger?: EngineLogger;
@@ -38,6 +44,7 @@ function defaultLogger(): EngineLogger {
 export abstract class ThemeRegistry<TTokens extends TokenContract> {
   protected readonly contract: ThemeContract<TTokens>;
   protected readonly cssPrefix: string | undefined;
+  protected readonly imageUrl: ImageUrlBuilder | undefined;
   protected readonly limits: ThemeLimits;
   readonly #defaultTheme: string | undefined;
   readonly #logger: EngineLogger;
@@ -60,6 +67,10 @@ export abstract class ThemeRegistry<TTokens extends TokenContract> {
     this.contract = options.contract;
     this.#defaultTheme = options.defaultTheme;
     this.cssPrefix = options.cssPrefix;
+    if (options.imageUrl !== undefined && typeof options.imageUrl !== 'function') {
+      throw new ThemeConfigError('imageUrl must be a function.');
+    }
+    this.imageUrl = options.imageUrl;
     this.limits = Object.freeze(limits);
     this.#logger = options.logger ?? defaultLogger();
   }
@@ -143,7 +154,7 @@ export abstract class ThemeRegistry<TTokens extends TokenContract> {
   }
 
   private fallback(): Theme<TTokens> {
-    this.#fallback ??= createFallbackTheme(this.contract, this.cssPrefix);
+    this.#fallback ??= createFallbackTheme(this.contract, this.cssPrefix, this.imageUrl);
     if (!this.#fallbackWarned) {
       this.#fallbackWarned = true;
       const hint =

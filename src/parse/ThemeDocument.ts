@@ -11,6 +11,8 @@ const RESOLVER_KEYS: ReadonlySet<string> = new Set(['$schema', 'version', 'name'
 export interface TokenSource {
   readonly tree: JsonObject;
   readonly file: string;
+  /** Name of the theme whose document this tree belongs to (a base theme, for inherited layers). */
+  readonly owner: string;
   readonly pointer: readonly (string | number)[];
 }
 
@@ -43,15 +45,15 @@ export class ThemeDocument {
     Object.freeze(this);
   }
 
-  public static read(root: JsonValue, file: string, bag: DiagnosticBag): ThemeDocument | undefined {
+  public static read(root: JsonValue, file: string, bag: DiagnosticBag, owner: string): ThemeDocument | undefined {
     if (!isJsonObject(root)) {
       bag.error({ code: 'invalid-structure', message: 'A theme must be a JSON object.', pointer: '' });
       return undefined;
     }
     if (own(root, 'resolutionOrder') === undefined) {
-      return new ThemeDocument([{ kind: 'set', name: 'tokens', sources: [{ tree: root, file, pointer: [] }] }]);
+      return new ThemeDocument([{ kind: 'set', name: 'tokens', sources: [{ tree: root, file, owner, pointer: [] }] }]);
     }
-    return new ResolverReader(root, file, bag).read();
+    return new ResolverReader(root, file, bag, owner).read();
   }
 
   /** @internal */
@@ -102,11 +104,13 @@ class ResolverReader {
   private readonly root: JsonObject;
   private readonly file: string;
   private readonly bag: DiagnosticBag;
+  private readonly owner: string;
 
-  public constructor(root: JsonObject, file: string, bag: DiagnosticBag) {
+  public constructor(root: JsonObject, file: string, bag: DiagnosticBag, owner: string) {
     this.root = root;
     this.file = file;
     this.bag = bag;
+    this.owner = owner;
   }
 
   public read(): ThemeDocument | undefined {
@@ -243,7 +247,7 @@ class ResolverReader {
         this.fail('invalid-structure', 'Each source must be an inline token object; file references are not supported.', [...path, index]);
         return;
       }
-      sources.push({ tree, file: this.file, pointer: [...path, index] });
+      sources.push({ tree, file: this.file, owner: this.owner, pointer: [...path, index] });
     });
     return sources;
   }

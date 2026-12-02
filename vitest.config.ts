@@ -8,7 +8,8 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          include: ['test/unit/**/*.test.ts'],
+          // test/node: server-only code (the bundle reader uses Node built-ins through icon-resolver).
+          include: ['test/unit/**/*.test.ts', 'test/node/**/*.test.ts'],
           typecheck: {
             enabled: true,
             include: ['test/types/**/*.test-d.ts'],

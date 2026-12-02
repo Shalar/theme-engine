@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 
 const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
 const entries = [
-  { label: 'runtime (snapshots, no parser)', file: 'runtime.js', external: [], budget: 11 * 1024 },
+  { label: 'runtime (snapshots, no parser)', file: 'runtime.js', external: [], budget: 12.5 * 1024 },
   { label: 'engine + @terrazzo/parser', file: 'index.js', external: [], budget: 75 * 1024 },
   { label: 'engine only (parser external)', file: 'index.js', external: ['@terrazzo/parser'], budget: Infinity },
 ];
@@ -35,6 +35,12 @@ for (const entry of entries) {
       console.error('The runtime entry must not include the parser.');
       failed = true;
     }
+  }
+  // Bundle unpacking (fflate, icon-resolver) is server-side only; it must never reach these entries.
+  const inputs = Object.keys(result.metafile.inputs);
+  if (inputs.some((input) => input.includes('fflate') || input.includes('icon-resolver') || input.includes('src/bundle/zip'))) {
+    console.error(`The ${entry.file} entry must not include the bundle reader.`);
+    failed = true;
   }
 }
 process.exit(failed ? 1 : 0);

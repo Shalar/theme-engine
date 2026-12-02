@@ -1,3 +1,4 @@
+import { CheckedImage, type ImageContentType } from '../bundle/CheckedImage.js';
 import type { TokenContract, TokenValue } from '../contract/tokenTypes.js';
 import { contrastRatio } from '../contrast/wcag.js';
 import { DiagnosticBag, escapeText, quote, type ContrastWarning, type Diagnostic } from '../diagnostics.js';
@@ -5,7 +6,9 @@ import { ThemeEngineInternalError } from '../errors/errors.js';
 import { TerrazzoAdapter } from '../parse/TerrazzoAdapter.js';
 import { ThemeDocument } from '../parse/ThemeDocument.js';
 import { Prescan } from '../safety/Prescan.js';
-import type { ColorValue } from '../values/ColorValue.js';
+import { ColorValue } from '../values/ColorValue.js';
+import { GradientValue } from '../values/GradientValue.js';
+import { imageName, ImageValue, type ImageSlot } from '../values/ImageValue.js';
 import { Theme, THEME_TOKEN, type ThemeVariant } from './Theme.js';
 import { ThemeRegistry, type ThemeRegistryOptions } from './ThemeRegistry.js';
 import { enumerateVariants } from './variants.js';
@@ -30,6 +33,22 @@ export interface ThemeLoadOptions {
   readonly contrast?: ContrastPolicy;
   /** A protected theme (such as a built-in) can't be replaced or unloaded afterwards. */
   readonly protected?: boolean;
+  /**
+   * The theme's images, from `readThemeBundle` (`@diademwom/theme-engine/bundle`). Every image the theme
+   * uses must be supplied, and every supplied image must be used. Use `'installed'` when reloading a theme
+   * whose images the app already checked and stored (for example after a restart).
+   */
+  readonly images?: readonly CheckedImage[] | 'installed';
+}
+
+/** An image to store under `name` (e.g. as the saved icon `theme-ocean-backdrop`). */
+export interface ThemeImage {
+  readonly name: string;
+  readonly slot: ImageSlot;
+  readonly contentType: ImageContentType;
+  readonly bytes: Uint8Array;
+  /** SVG export-tool leftovers that were repaired. */
+  readonly cleaned: readonly string[];
 }
 
 /** What happened to a theme that extends the one just reloaded. */
@@ -47,6 +66,15 @@ export interface ThemeLoadSuccess<TTokens extends TokenContract> {
   readonly warnings: readonly ContrastWarning[];
   /** Themes extending this one, rebuilt against the new version (empty for `validate`). */
   readonly dependents: readonly ThemeDependentResult[];
+  /** Images supplied with this load, to store under their names (empty unless `images` were passed). */
+  readonly images: readonly ThemeImage[];
+  /**
+   * Names of images the theme stored under this name had, that this version doesn't, and that no loaded
+   * theme still uses (a theme extending this one may keep an inherited image, e.g. when its rebuild
+   * fails). Safe to delete once the new version is stored. For `validate`, what `load` would make stale,
+   * keeping any image another loaded theme uses.
+   */
+  readonly staleImages: readonly string[];
 }
 
 export interface ThemeLoadFailure {
@@ -63,7 +91,7 @@ interface ThemeSource {
 }
 
 type BuildResult<TTokens extends TokenContract> =
-  | { readonly ok: true; readonly theme: Theme<TTokens>; readonly warnings: readonly ContrastWarning[] }
+  | { readonly ok: true; readonly theme: Theme<TTokens>; readonly warnings: readonly ContrastWarning[]; readonly images: readonly ThemeImage[] }
   | { readonly ok: false; readonly errors: readonly Diagnostic[]; readonly warnings: readonly ContrastWarning[] };
 
 /** Loads untrusted, visual-only themes and serves typed token lookups and CSS. */
@@ -95,6 +123,15 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
     return this.enqueue(() => this.loadNow(name, source, options, false));
   }
 
+  /**
+   * Names of every image a loaded theme uses, its own or inherited, sorted. After `unload`, delete a
+   * theme's images (`theme-<name>-*`) only if they aren't listed here: themes that extended it keep
+   * their built versions, inherited images included.
+   */
+  public imagesInUse(): readonly string[] {
+    return [...this.imagesUsedBy(this.names())].sort();
+  }
+
   public override unload(name: string): boolean {
     const removed = super.unload(name);
     if (removed) {
@@ -118,7 +155,7 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
     }
     const parsed = this.parseSource(source, bag);
     const clean = parsed === undefined ? undefined : new Prescan(this.limits, bag).run(parsed.value);
-    const own = clean === undefined ? undefined : ThemeDocument.read(clean, file, bag);
+    const own = clean === undefined ? undefined : ThemeDocument.read(clean, file, bag, name);
     if (own === undefined) {
       return fail();
     }
@@ -126,13 +163,32 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
     if (!built.ok) {
       return built;
     }
+    const previous = this.stored(name);
+    const kept = new Set(imageNamesOf(built.theme, name));
+    const dropped = previous === undefined ? [] : imageNamesOf(previous, name).filter((image) => !kept.has(image));
+    const loaded = { ok: true, theme: built.theme, errors: [], warnings: built.warnings, images: built.images } as const;
     if (!store) {
-      return { ok: true, theme: built.theme, errors: [], warnings: built.warnings, dependents: [] };
+      const inUse = this.imagesUsedBy(this.names().filter((other) => other !== name));
+      return { ...loaded, staleImages: dropped.filter((image) => !inUse.has(image)), dependents: [] };
     }
     this.store(name, built.theme, options.protected === true);
     this.#sources.set(name, { own, options });
     const dependents = await this.rebuildDependents(name);
-    return { ok: true, theme: built.theme, errors: [], warnings: built.warnings, dependents };
+    // Only after the rebuilds: a dependent whose rebuild failed keeps its old version and may still use a dropped image.
+    const inUse = this.imagesUsedBy(this.names());
+    return { ...loaded, staleImages: dropped.filter((image) => !inUse.has(image)), dependents };
+  }
+
+  /** Every image name the named loaded themes use, whoever owns it. */
+  private imagesUsedBy(names: readonly string[]): ReadonlySet<string> {
+    const used = new Set<string>();
+    for (const name of names) {
+      const theme = this.stored(name);
+      for (const image of theme === undefined ? [] : imageNamesOf(theme, undefined)) {
+        used.add(image);
+      }
+    }
+    return used;
   }
 
   private checkBase(name: string, base: string | undefined, bag: DiagnosticBag): boolean {
@@ -183,6 +239,10 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
       }
       return { ok: false, errors: bag.errors, warnings: [] };
     }
+    const images = this.checkImages(name, values, variants, options.images, bag);
+    if (images === undefined) {
+      return { ok: false, errors: bag.errors, warnings: [] };
+    }
     const policy = options.contrast ?? this.#contrast;
     const contrast = this.contrastFindings(values, variants, bag.file, policy === 'reject' ? 'error' : 'warning');
     if (policy === 'reject' && contrast.length > 0) {
@@ -196,9 +256,69 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
       variants,
       values,
       cssPrefix: this.cssPrefix,
+      imageUrl: this.imageUrl,
       isFallback: false,
     });
-    return { ok: true, theme, warnings: contrast };
+    return { ok: true, theme, warnings: contrast, images };
+  }
+
+  /**
+   * Matches the images this theme uses (its own slots, not inherited ones) against the supplied images.
+   * Returns the images to store, or `undefined` after reporting a problem.
+   */
+  private checkImages(
+    name: string,
+    values: ReadonlyMap<string, ReadonlyMap<string, TokenValue>>,
+    variants: readonly ThemeVariant[],
+    supplied: readonly CheckedImage[] | 'installed' | undefined,
+    bag: DiagnosticBag,
+  ): readonly ThemeImage[] | undefined {
+    const used = new Map<ImageSlot, string>();
+    for (const variant of variants) {
+      for (const [path, value] of values.get(variant.id) ?? []) {
+        if (value instanceof ImageValue && value.slot !== null && value.owner === name && !used.has(value.slot)) {
+          used.set(value.slot, path);
+        }
+      }
+    }
+    if (supplied === 'installed') {
+      return [];
+    }
+    const bySlot = new Map<ImageSlot, CheckedImage>();
+    for (const image of supplied ?? []) {
+      if (!(image instanceof CheckedImage)) {
+        bag.error({ code: 'invalid-image', message: 'Images must come from readThemeBundle.' });
+        return undefined;
+      }
+      if (bySlot.has(image.slot)) {
+        bag.error({ code: 'invalid-image', message: `More than one ${quote(image.slot)} image was supplied.` });
+        return undefined;
+      }
+      bySlot.set(image.slot, image);
+    }
+    let ok = true;
+    for (const [slot, path] of used) {
+      if (!bySlot.has(slot)) {
+        ok = false;
+        bag.error({
+          code: 'missing-image',
+          message: `Token ${quote(path)} uses the ${quote(slot)} image, but the theme was loaded without it. Load the theme bundle, or pass images: 'installed' if the app already stored it.`,
+          tokenPath: path,
+        });
+      }
+    }
+    for (const slot of bySlot.keys()) {
+      if (!used.has(slot)) {
+        ok = false;
+        bag.error({ code: 'unused-image', message: `The bundle has a ${quote(slot)} image, but no token of this theme uses it.` });
+      }
+    }
+    if (!ok) {
+      return undefined;
+    }
+    return [...bySlot.values()].map((image) =>
+      Object.freeze({ name: imageName(name, image.slot), slot: image.slot, contentType: image.contentType, bytes: image.bytes, cleaned: image.cleaned }),
+    );
   }
 
   /** Rebuilds themes that extend `base` (directly or indirectly); a failed rebuild keeps the old version. */
@@ -251,11 +371,17 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
     for (const variant of variants) {
       const resolved = values.get(variant.id);
       for (const pair of this.contract.contrastPairs) {
-        const ratio = contrastRatio(resolved?.get(pair.foreground) as ColorValue, resolved?.get(pair.background) as ColorValue);
+        const foreground = resolved?.get(pair.foreground) as ColorValue;
+        const background = resolved?.get(pair.background);
+        const under = pair.under === undefined ? undefined : (resolved?.get(pair.under) as ColorValue);
+        const { ratio, stop } = background instanceof GradientValue
+          ? lowestStopContrast(foreground, background, under)
+          : { ratio: contrastRatio(foreground, background as ColorValue), stop: undefined };
         if (ratio + 1e-9 >= pair.minRatio) {
           continue;
         }
         const rounded = Math.floor(ratio * 100) / 100;
+        const where = stop === undefined ? '' : ` (at gradient stop ${stop + 1})`;
         findings.push(
           Object.freeze({
             code: 'low-contrast',
@@ -267,11 +393,52 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
             background: pair.background,
             ratio: rounded,
             minRatio: pair.minRatio,
-            message: `${pair.foreground} on ${pair.background} has a contrast ratio of ${rounded.toFixed(2)}:1 in variant "${variant.id}"; the minimum is ${pair.minRatio}:1.`,
+            ...(stop === undefined ? {} : { stop }),
+            message: `${pair.foreground} on ${pair.background}${where} has a contrast ratio of ${rounded.toFixed(2)}:1 in variant "${variant.id}"; the minimum is ${pair.minRatio}:1.`,
           }),
         );
       }
     }
     return findings;
   }
+}
+
+/** The lowest contrast of `foreground` against any stop; translucent stops are composited over `under`. */
+function lowestStopContrast(
+  foreground: ColorValue,
+  gradient: GradientValue,
+  under: ColorValue | undefined,
+): { readonly ratio: number; readonly stop: number } {
+  let lowest = { ratio: Infinity, stop: 0 };
+  gradient.stops.forEach((stop, index) => {
+    const ratio = contrastRatio(foreground, under === undefined ? stop.color : composite(stop.color, under));
+    if (ratio < lowest.ratio) {
+      lowest = { ratio, stop: index };
+    }
+  });
+  return lowest;
+}
+
+/** `top` drawn over the opaque `bottom`, in sRGB. */
+function composite(top: ColorValue, bottom: ColorValue): ColorValue {
+  if (top.alpha >= 1) {
+    return top;
+  }
+  const t = top.toSrgb();
+  const b = bottom.toSrgb();
+  const a = top.alpha;
+  return new ColorValue('srgb', [t[0] * a + b[0] * (1 - a), t[1] * a + b[1] * (1 - a), t[2] * a + b[2] * (1 - a)]);
+}
+
+/** Saved-icon names of the images a theme uses: only those `owner` owns, or all of them when `owner` is undefined. */
+function imageNamesOf<TTokens extends TokenContract>(theme: Theme<TTokens>, owner: string | undefined): readonly string[] {
+  const names = new Set<string>();
+  for (const variant of theme.variants) {
+    for (const value of Object.values(theme.resolve(variant.input) as Readonly<Record<string, TokenValue>>)) {
+      if (value instanceof ImageValue && value.name !== null && (owner === undefined || value.owner === owner)) {
+        names.add(value.name);
+      }
+    }
+  }
+  return [...names].sort();
 }
