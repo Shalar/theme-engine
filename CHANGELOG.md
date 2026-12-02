@@ -12,6 +12,9 @@ Themes can carry a backdrop image, an icon and gradient backgrounds (Shalar/them
 - **Theme bundles:** a new server-side entry, `@diademwom/theme-engine/bundle`. `readThemeBundle(zip)` unpacks a `.zip` (`theme.json`, `backdrop.*`, `icon.*`) in memory, with strict archive rules, zip-bomb and image-size limits, and icon-resolver's image and SVG checks.
 - **Installing images:** `load` and `validate` take `images` (from `readThemeBundle`, or `'installed'` for already-stored images). Results gain `images` (to store) and `staleImages` (to delete). New diagnostic codes: `invalid-bundle`, `invalid-image`, `missing-image` and `unused-image`.
 
+### Fixed
+- **Parser crash on `null` fields (also in 0.2.x).** A `null` inside a shadow, border, typography or gradient value (e.g. `{ "color": null, … }`) made Terrazzo throw. It came back as a `parser-error` rather than saying what was wrong. `null` anywhere in a `$value` is now refused before parsing, as `invalid-value` with a pointer to it. Found by the fuzz tests in CI.
+
 ### Changed
 - Runtime size budget raised from 11 to 12.5 KiB gzip (now 11.9 KiB).
 - New dependencies, both pinned exactly and used only by the bundle entry: `@diademwom/icon-resolver` 0.3.4 and `fflate` 0.8.3.

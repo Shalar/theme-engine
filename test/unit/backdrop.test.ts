@@ -160,6 +160,8 @@ describe('gradients, angles and images', () => {
       { gradient: { $type: 'gradient', $value: { color: c(1, 1, 1), position: 0 } } },
       { gradient: { $type: 'gradient', $value: null } },
       { gradient: { $type: 'color', $value: c(1, 1, 1) } },
+      { gradient: { $type: 'gradient', $value: [{ color: null, position: 0 }, { color: c(1, 1, 1), position: 1 }] } },
+      { gradient: { $type: 'gradient', $value: [{ color: c(1, 1, 1), position: null }, { color: c(1, 1, 1), position: 1 }] } },
       { 'gradient-angle': { $type: 'number', $value: 361 } },
       { 'gradient-angle': { $type: 'number', $value: '90deg' } },
       { 'gradient-shape': { $type: 'string', $value: 'conic' } },

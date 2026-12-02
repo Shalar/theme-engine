@@ -39,6 +39,13 @@ const jsonish = fc.oneof(
   fc.record({ value: fc.oneof(fc.double(), fc.integer(), hostileString), unit: fc.oneof(fc.constantFrom('px', 'rem', 'em', 'vw'), hostileString) }),
 );
 
+/** Composite values with `null` fields: Terrazzo 2.10 throws on these unless the engine stops them first. */
+const nullFields = fc.dictionary(
+  fc.constantFrom('0', 'color', 'width', 'style', 'offsetX', 'blur', 'fontFamily', 'fontSize', 'lineHeight', 'position'),
+  fc.oneof(fc.constant(null), jsonish),
+  { minKeys: 1, maxKeys: 4 },
+);
+
 const TOKEN_PATHS = ['color.primary', 'color.accent', 'color.text', 'color.surface', 'radius.card', 'radius.button', 'shadow.card', 'border.card', 'brand.logo'];
 const KEY = fc.oneof(fc.constantFrom('color', 'radius', '__proto__', 'constructor', '$ref', '$value', '$type', '$extends', 'a.b', '<b>'), fc.string({ maxLength: 12 }));
 
@@ -53,6 +60,7 @@ const BACKDROP_RULE = /^[^{}]+ \{\n(?: {2}--[a-z0-9-]+: (?:url\("\/api\/icons\/c
 
 const stopish = fc.oneof(
   jsonish,
+  nullFields,
   fc.record({ color: fc.oneof(jsonish, fc.constantFrom('{color.surface}', '{color.accent}', '{backdrop.gradient}')), position: fc.oneof(fc.double(), hostileString) }),
 );
 const BACKDROP_VALUES: Record<string, fc.Arbitrary<unknown>> = {
@@ -120,7 +128,7 @@ describe('fuzzing', () => {
   test('a valid theme with one value replaced either fails cleanly or emits safe CSS', async () => {
     const engine = createEngine();
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...TOKEN_PATHS), jsonish, async (path, value) => {
+      fc.asyncProperty(fc.constantFrom(...TOKEN_PATHS), fc.oneof(jsonish, nullFields, fc.array(nullFields, { maxLength: 3 })), async (path, value) => {
         const theme = structuredClone(sunset) as Record<string, unknown>;
         setAt(theme, [...path.split('.'), '$value'], value);
         const result = await engine.validate('fuzz', theme);
@@ -132,7 +140,8 @@ describe('fuzzing', () => {
           expect(result.errors.length).toBeGreaterThan(0);
         }
       }),
-      { numRuns: RUNS },
+      // Found in CI: Terrazzo threw on a null field inside a shadow.
+      { numRuns: RUNS, examples: [['shadow.card', { 0: null }]] },
     );
   });
 
