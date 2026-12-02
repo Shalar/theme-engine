@@ -37,6 +37,22 @@ Terrazzo parses an in-memory DTCG document in Node and in a real browser (Chromi
 - **Only inline sources are supported.** A `sources` entry that points to another file is rejected, because themes have to be self-contained. Group `$extends` and `$ref` inside token values are also rejected as unsupported, rather than silently ignored.
 - **The CSS prefix is an engine option (`cssPrefix`)**, not a `toCss` option, so that `cssVar` and `toCss` always agree. `toCss` keeps the `selector` option.
 - **ID tokens use DTCG `$type: "string"`.** DTCG has no ID type, so the contract restricts the allowed values.
+- **Gradient shape and angle are sibling tokens.** A DTCG 2025.10 `gradient` is only a list of `{ color, position }` stops. Rather than put linear/radial and the angle in `$extensions` (which other tools ignore) or fix them in the contract (which would stop themes choosing), the contract links each gradient token to an ID token (`linear`/`radial`) and an angle token (DTCG `number`). All three are plain, typed DTCG tokens that can vary by mode, and the engine combines them into one CSS value. Terrazzo parses and lints gradients itself (`core/valid-gradient`), and resolves aliases inside stops.
+- **Images are named, never located, by themes.** An image token's value is a fixed slot (`backdrop` or `icon`) or `none`, and image tokens can't be aliases. The engine records which theme supplied the value (the *owner*, so inherited images keep their base's name), and builds the name `theme-<owner>-<slot>`. Only the app's `imageUrl` turns a name into a URL, and the engine checks that URL before it reaches `url("…")`. Theme text never appears in a URL.
+- **Image owners need lowercase names.** Theme names allow uppercase and `_`, but saved-icon names don't, so a theme that owns an image must have a lowercase name. Other themes keep the wider rule.
+
+## Theme bundles
+
+Bundles are `.zip` files because they come from repositories, the way apt packages do: one file per version, with a sha256 in a signed index. Zip readers have a long history of attacks, so `src/bundle/zip.ts` is a small reader written for this one job, rather than a general-purpose unzipper:
+
+- **Nothing touches the disk.** That rules out path traversal ("zip slip") and symlink attacks by construction. Names are also checked against an exact allowlist, so nothing unexpected is returned.
+- **The central directory is the source of truth, and the local headers must agree with it.** That covers name, method and encryption flags. Entries must fill the archive in order from byte 0 to the central directory, leaving room only for a declared data descriptor. Prepended data (self-extracting or polyglot files) and hidden bytes between entries are refused, so two zip readers can't see different contents.
+- **Inflation is bounded on real output.** The DEFLATE stream is fed to fflate's streaming `Inflate` 256 bytes at a time. One step can produce at most about 260 KiB, and the reader stops as soon as the output passes the entry's declared size or limit. Declared sizes are checked before inflating, and output sizes and CRC-32s after.
+- **Refused outright:** encryption, ZIP64, multi-part archives, and compression other than stored and DEFLATE. Bundles are small, so none of these is needed.
+- **Images:** the type comes from the bytes (icon-resolver's `sniffImageType`) and must match the extension. Raster images have their pixel size read from the header and capped (an 8192 px side), since a small PNG can decode to gigabytes. SVGs go through icon-resolver's `prepareSvg`, then its strict check runs again. These are the same checks Calomir applies to icons it fetches.
+- **Checked images are branded.** `CheckedImage` can only be built by `readThemeBundle` (a private symbol, as with `Theme`). So `load` can't be given bytes that skipped the checks, and the engine and runtime entries never load the zip or image code (`npm run size` enforces this).
+
+Tested against bundles from fflate, Info-ZIP (`zip -X`) and Python's `zipfile` (seekable and streamed, the latter with data descriptors).
 
 ## Bundle size
 
@@ -48,6 +64,6 @@ Browser ESM bundle of `dist/index.js` (esbuild 0.28.2, minified, `node:*` extern
 | Engine and @terrazzo/parser | 213.0 KiB | 70.3 KiB |
 | Engine only (Terrazzo external) | 43.6 KiB | 14.8 KiB |
 
-Figures are for 0.2.0; `npm run size` enforces budgets of 11 KiB (runtime) and 75 KiB (full engine).
+Figures are for 0.2.0. In 0.3.0 the runtime is 11.9 KiB and the full engine 73.3 KiB (gzip), after gradients, angles, images and the backdrop option. `npm run size` enforces budgets of 12.5 KiB (runtime) and 75 KiB (full engine). The bundle entry is server-only and isn't budgeted.
 
 Most of the Terrazzo share is the parser itself (about 71 KiB), colorjs.io (about 55 KiB) and momoa (about 29 KiB). That's the cost of full DTCG validation. For browser use, the runtime entry (added in 0.2.0) loads snapshots from `Theme.toSnapshot()` without shipping the parser.

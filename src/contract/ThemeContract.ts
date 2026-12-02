@@ -1,7 +1,10 @@
 import { ThemeConfigError } from '../errors/errors.js';
+import { GRADIENT_SHAPES } from '../values/GradientValue.js';
+import { IMAGE_SLOTS } from '../values/ImageValue.js';
 import {
   DTCG_TYPE_OF,
   type ColorTokenPath,
+  type GradientTokenPath,
   type SpecValue,
   type TokenContract,
   type TokenPath,
@@ -18,26 +21,63 @@ export type TokensOf<TSpecs extends TokenSpecMap> = {
   readonly [P in keyof TSpecs & string]: SpecValue<TSpecs[P]>;
 };
 
-export interface ContrastPair<TPath extends string = string> {
+export interface ContrastPair<TPath extends string = string, TBackgroundPath extends string = TPath> {
   readonly foreground: TPath;
-  readonly background: TPath;
+  /** A color token, or a gradient token: then the foreground is checked against every stop. */
+  readonly background: TPath | TBackgroundPath;
+  /**
+   * For a gradient background: the color under the gradient. Translucent stops are composited over it
+   * before checking. Without it, stops are treated as opaque.
+   */
+  readonly under?: TPath;
   /** Overrides the contract's `minContrast` for this pair. */
   readonly minRatio?: number;
 }
 
 export const COLOR_SCHEMES = ['light', 'dark', 'normal'] as const;
+export const BACKDROP_LAYOUTS = ['tile', 'cover', 'contain'] as const;
+export type BackdropLayout = (typeof BACKDROP_LAYOUTS)[number];
+/** Custom properties `toCss` derives from the `backdrop` option (before `cssPrefix`). */
+export const BACKDROP_PROPERTIES = ['backdrop-layers', 'backdrop-repeat', 'backdrop-size', 'backdrop-position'] as const;
 
-export interface ContractOptions<TColorPath extends string, TIdPath extends string = string> {
+/**
+ * Links the tokens that make up the page backdrop. `toCss` then writes `--backdrop-layers` (the image
+ * on top of the gradient), `--backdrop-repeat`, `--backdrop-size` and `--backdrop-position`.
+ */
+export interface BackdropOptions<TImagePath extends string = string, TIdPath extends string = string, TDimensionPath extends string = string, TGradientPath extends string = string> {
+  /** An image token for the `backdrop` slot. */
+  readonly image?: TImagePath;
+  /** An ID token whose IDs are `tile`, `cover` and/or `contain`. Required with `image`. */
+  readonly layout?: TIdPath;
+  /** A dimension token: the tile width for `tile` (0 means the image's own size). */
+  readonly tileSize?: TDimensionPath;
+  /** A gradient token, drawn under the image. */
+  readonly gradient?: TGradientPath;
+}
+
+export interface ContractOptions<
+  TColorPath extends string,
+  TIdPath extends string = string,
+  TGradientPath extends string = string,
+  TImagePath extends string = string,
+  TDimensionPath extends string = string,
+> {
   /**
    * An ID token whose IDs are `light`, `dark` or `normal`. When set, `toCss` also writes
    * `color-scheme: <value>;` in each rule, so native controls and scrollbars follow the theme.
    */
   readonly colorScheme?: TIdPath;
   /** Foreground and background pairs that `load` checks for contrast. */
-  readonly contrastPairs?: readonly ContrastPair<TColorPath>[];
+  readonly contrastPairs?: readonly ContrastPair<TColorPath, TGradientPath>[];
   /** Default minimum ratio. Defaults to 4.5 (WCAG AA, normal text). */
   readonly minContrast?: number;
+  /** The page backdrop: an image, its layout, and a gradient under it. */
+  readonly backdrop?: BackdropOptions<TImagePath, TIdPath, TDimensionPath, TGradientPath>;
 }
+
+type PathsOfKind<TSpecs extends TokenSpecMap, TKind extends string> = {
+  [P in keyof TSpecs & string]: TSpecs[P]['kind'] extends TKind ? P : never;
+}[keyof TSpecs & string];
 
 type IdPathsOf<TSpecs extends TokenSpecMap> = {
   [P in keyof TSpecs & string]: TSpecs[P]['kind'] extends 'id' ? P : never;
@@ -47,10 +87,23 @@ type ColorPathsOf<TSpecs extends TokenSpecMap> = {
   [P in keyof TSpecs & string]: TSpecs[P]['kind'] extends 'color' ? P : never;
 }[keyof TSpecs & string];
 
+type GradientPathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'gradient'>;
+type ImagePathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'image'>;
+type DimensionPathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'dimension'>;
+
 interface ResolvedPair {
   readonly foreground: string;
   readonly background: string;
+  readonly under: string | undefined;
   readonly minRatio: number;
+}
+
+/** The resolved `backdrop` option. */
+export interface ResolvedBackdrop {
+  readonly image: string | undefined;
+  readonly layout: string | undefined;
+  readonly tileSize: string | undefined;
+  readonly gradient: string | undefined;
 }
 
 /** The app's allowlist of token paths and types. Create it with `defineContract`. */
@@ -59,6 +112,8 @@ export class ThemeContract<TTokens extends TokenContract> {
   public readonly contrastPairs: readonly ResolvedPair[];
   /** The ID token that sets `color-scheme`, if any. */
   public readonly colorScheme: string | undefined;
+  /** The tokens that make up the backdrop, if any. */
+  public readonly backdrop: ResolvedBackdrop | undefined;
   private readonly specs: ReadonlyMap<string, TokenSpec>;
 
   private constructor(specs: TokenSpecMap, options: ContractOptions<string>) {
@@ -87,19 +142,29 @@ export class ThemeContract<TTokens extends TokenContract> {
       }
     }
     this.specs = new Map(entries);
+    for (const [path, spec] of entries) {
+      if (spec.kind === 'gradient') {
+        this.assertGradientLinks(path, spec.shape, spec.angle);
+      }
+    }
     this.paths = Object.freeze(entries.map(([path]) => path));
     const minContrast = options.minContrast ?? DEFAULT_MIN_CONTRAST;
     ThemeContract.assertRatio('minContrast', minContrast);
     this.contrastPairs = Object.freeze(
       (options.contrastPairs ?? []).map((pair) => {
-        for (const path of [pair.foreground, pair.background]) {
-          if (this.specs.get(path)?.kind !== 'color') {
-            throw new ThemeConfigError(`Contrast pair token "${path}" must be a declared color token.`);
-          }
+        if (this.specs.get(pair.foreground)?.kind !== 'color') {
+          throw new ThemeConfigError(`Contrast pair token "${pair.foreground}" must be a declared color token.`);
+        }
+        const backgroundKind = this.specs.get(pair.background)?.kind;
+        if (backgroundKind !== 'color' && backgroundKind !== 'gradient') {
+          throw new ThemeConfigError(`Contrast pair background "${pair.background}" must be a declared color or gradient token.`);
+        }
+        if (pair.under !== undefined && (backgroundKind !== 'gradient' || this.specs.get(pair.under)?.kind !== 'color')) {
+          throw new ThemeConfigError(`"under" for ${pair.foreground}/${pair.background} must be a color token, and the background a gradient.`);
         }
         const minRatio = pair.minRatio ?? minContrast;
         ThemeContract.assertRatio(`minRatio for ${pair.foreground}/${pair.background}`, minRatio);
-        return Object.freeze({ foreground: pair.foreground, background: pair.background, minRatio });
+        return Object.freeze({ foreground: pair.foreground, background: pair.background, under: pair.under, minRatio });
       }),
     );
     this.colorScheme = options.colorScheme;
@@ -110,6 +175,7 @@ export class ThemeContract<TTokens extends TokenContract> {
         throw new ThemeConfigError(`colorScheme "${options.colorScheme}" must be an ID token whose IDs are light, dark or normal.`);
       }
     }
+    this.backdrop = options.backdrop === undefined ? undefined : this.resolveBackdrop(options.backdrop, cssNames);
     Object.freeze(this);
   }
 
@@ -134,6 +200,49 @@ export class ThemeContract<TTokens extends TokenContract> {
     return spec === undefined ? undefined : DTCG_TYPE_OF[spec.kind];
   }
 
+  private assertGradientLinks(path: string, shape: string, angle: string): void {
+    const shapeSpec = this.specs.get(shape);
+    const allowed: readonly string[] = GRADIENT_SHAPES;
+    if (shapeSpec?.kind !== 'id' || !shapeSpec.ids.every((id) => allowed.includes(id))) {
+      throw new ThemeConfigError(`The shape of gradient "${path}" must be an ID token whose IDs are linear and/or radial; "${shape}" is not.`);
+    }
+    if (this.specs.get(angle)?.kind !== 'angle') {
+      throw new ThemeConfigError(`The angle of gradient "${path}" must be an angle token; "${angle}" is not.`);
+    }
+  }
+
+  private resolveBackdrop(backdrop: BackdropOptions, cssNames: ReadonlyMap<string, string>): ResolvedBackdrop {
+    const kindOf = (path: string | undefined): string | undefined => (path === undefined ? undefined : this.specs.get(path)?.kind);
+    const imageSpec = backdrop.image === undefined ? undefined : this.specs.get(backdrop.image);
+    if (backdrop.image !== undefined && (imageSpec?.kind !== 'image' || imageSpec.slot !== 'backdrop')) {
+      throw new ThemeConfigError(`backdrop.image "${backdrop.image}" must be an image token for the "backdrop" slot.`);
+    }
+    if (backdrop.image === undefined && backdrop.gradient === undefined) {
+      throw new ThemeConfigError('backdrop needs an image, a gradient, or both.');
+    }
+    const layoutSpec = backdrop.layout === undefined ? undefined : this.specs.get(backdrop.layout);
+    const layouts: readonly string[] = BACKDROP_LAYOUTS;
+    if (backdrop.layout !== undefined && (layoutSpec?.kind !== 'id' || !layoutSpec.ids.every((id) => layouts.includes(id)))) {
+      throw new ThemeConfigError(`backdrop.layout "${backdrop.layout}" must be an ID token whose IDs are tile, cover and/or contain.`);
+    }
+    if (backdrop.image !== undefined && backdrop.layout === undefined) {
+      throw new ThemeConfigError('backdrop.layout is required with backdrop.image.');
+    }
+    if (backdrop.tileSize !== undefined && kindOf(backdrop.tileSize) !== 'dimension') {
+      throw new ThemeConfigError(`backdrop.tileSize "${backdrop.tileSize}" must be a dimension token.`);
+    }
+    if (backdrop.gradient !== undefined && kindOf(backdrop.gradient) !== 'gradient') {
+      throw new ThemeConfigError(`backdrop.gradient "${backdrop.gradient}" must be a gradient token.`);
+    }
+    for (const name of BACKDROP_PROPERTIES) {
+      const other = cssNames.get(name);
+      if (other !== undefined) {
+        throw new ThemeConfigError(`Token "${other}" maps to "--${name}", which the backdrop option writes.`);
+      }
+    }
+    return Object.freeze({ image: backdrop.image, layout: backdrop.layout, tileSize: backdrop.tileSize, gradient: backdrop.gradient });
+  }
+
   private static assertPath(path: string): void {
     const segments = path.split('.');
     if (segments.length > 8 || !segments.every((segment) => PATH_SEGMENT_PATTERN.test(segment))) {
@@ -153,6 +262,10 @@ export class ThemeContract<TTokens extends TokenContract> {
         throw new ThemeConfigError(`ID ${JSON.stringify(bad)} for "${path}" must use letters, digits, "_" and "-".`);
       }
     }
+    const slots: readonly string[] = IMAGE_SLOTS;
+    if (spec.kind === 'image' && !slots.includes(spec.slot)) {
+      throw new ThemeConfigError(`Image token "${path}" must use the slot "backdrop" or "icon".`);
+    }
   }
 
   private static assertRatio(label: string, ratio: number): void {
@@ -168,10 +281,10 @@ export class ThemeContract<TTokens extends TokenContract> {
  */
 export function defineContract<const TSpecs extends TokenSpecMap>(
   specs: TSpecs,
-  options: ContractOptions<ColorPathsOf<TSpecs>, IdPathsOf<TSpecs>> = {},
+  options: ContractOptions<ColorPathsOf<TSpecs>, IdPathsOf<TSpecs>, GradientPathsOf<TSpecs>, ImagePathsOf<TSpecs>, DimensionPathsOf<TSpecs>> = {},
 ): ThemeContract<TokensOf<TSpecs>> {
   return ThemeContract.create(specs, options);
 }
 
 export type ContractTokens<TContract> = TContract extends ThemeContract<infer TTokens> ? TTokens : never;
-export type { ColorTokenPath };
+export type { ColorTokenPath, GradientTokenPath };

@@ -10,7 +10,7 @@ const strip = (code) =>
     .replace(/\/\/.*$/gm, '');
 
 const seen = new Set();
-const queue = [join(root, 'index.d.ts'), join(root, 'runtime.d.ts')];
+const queue = [join(root, 'index.d.ts'), join(root, 'runtime.d.ts'), join(root, 'bundle.d.ts')];
 const problems = [];
 while (queue.length > 0) {
   const file = queue.pop();

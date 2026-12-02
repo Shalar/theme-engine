@@ -1,6 +1,6 @@
 {
   "name": "@diademwom/theme-engine",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Typed, validated runtime themes from untrusted DTCG 2025.10 JSON, with CSS custom property output.",
   "author": "Shalar",
   "type": "module",
@@ -19,7 +19,8 @@
     "dtcg",
     "css-custom-properties",
     "security",
-    "terrazzo"
+    "terrazzo",
+    "gradient"
   ],
   "sideEffects": false,
   "exports": {
@@ -30,6 +31,10 @@
     "./runtime": {
       "types": "./dist/runtime.d.ts",
       "import": "./dist/runtime.js"
+    },
+    "./bundle": {
+      "types": "./dist/bundle.d.ts",
+      "import": "./dist/bundle.js"
     },
     "./package.json": "./package.json"
   },
@@ -60,7 +65,9 @@
     "prepublishOnly": "npm run verify"
   },
   "dependencies": {
-    "@terrazzo/parser": "2.10.0"
+    "@diademwom/icon-resolver": "0.3.4",
+    "@terrazzo/parser": "2.10.0",
+    "fflate": "0.8.3"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

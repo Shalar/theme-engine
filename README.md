@@ -3,9 +3,10 @@
 A security-first theme engine. It loads **untrusted, visual-only themes** written as [DTCG 2025.10](https://www.designtokens.org/) JSON, and turns them into typed token values and CSS custom properties. Themes are assumed to be hostile, including third-party themes that an administrator installs without reading.
 
 - **Full engine** (`@diademwom/theme-engine`): parses and validates theme documents with [`@terrazzo/parser`](https://terrazzo.app/docs/reference/js-api/) 2.10.0. Use it on the server, or wherever themes are installed.
-- **Runtime** (`@diademwom/theme-engine/runtime`, about 10 KiB gzip): loads snapshots that the full engine produced, without the parser, and serves the same lookups and CSS. Use it in the browser.
+- **Runtime** (`@diademwom/theme-engine/runtime`, about 12 KiB gzip): loads snapshots that the full engine produced, without the parser, and serves the same lookups and CSS. Use it in the browser.
+- **Bundles** (`@diademwom/theme-engine/bundle`, server only): unpacks and checks theme bundles, a `.zip` with the theme and its backdrop and icon images. See [Theme bundles](#theme-bundles-backdrops-and-icons).
 
-Neither has a framework dependency or uses Node-only APIs. Storing and uploading themes, remembering each user's theme, applying CSS to the page, and loading fonts, images or icons are the app's job.
+The engine and runtime have no framework dependency and use no Node-only APIs. The bundle entry uses [`@diademwom/icon-resolver`](https://www.npmjs.com/package/@diademwom/icon-resolver)'s server-side image checks, which import Node built-ins. Storing and uploading themes and their images, remembering each user's theme, applying CSS to the page, and loading fonts are the app's job.
 
 ## Install
 
@@ -134,6 +135,98 @@ runtime.getTheme('ocean').toCss();
 
 A snapshot crosses the network, so `loadSnapshot` validates it again with the same safety pre-scan, contract checks and value checks. It's synchronous (about 0.1 ms) and has the same lookup API, fallback and protection as the engine.
 
+### 7. Backdrops, icons and gradients
+
+A theme can carry a gradient background, a backdrop image and an icon. Declare them in the contract:
+
+```ts
+export const contract = defineContract(
+  {
+    'color.text': token.color(),
+    'color.surface': token.color(),
+    'backdrop.gradient': token.gradient({ shape: 'backdrop.gradient-shape', angle: 'backdrop.gradient-angle' }),
+    'backdrop.gradient-shape': token.id(['linear', 'radial']),
+    'backdrop.gradient-angle': token.angle(), // degrees, 0 to 360
+    'backdrop.image': token.image('backdrop'), // the theme sets "backdrop" or "none"
+    'backdrop.layout': token.id(['tile', 'cover', 'contain']),
+    'backdrop.tile-size': token.dimension(), // tile width; 0 = the image's own size
+    'brand.icon': token.image('icon'),
+  },
+  {
+    contrastPairs: [
+      { foreground: 'color.text', background: 'color.surface' },
+      // Checked against every stop; translucent stops are composited over `under` first.
+      { foreground: 'color.text', background: 'backdrop.gradient', under: 'color.surface' },
+    ],
+    backdrop: { image: 'backdrop.image', layout: 'backdrop.layout', tileSize: 'backdrop.tile-size', gradient: 'backdrop.gradient' },
+  },
+);
+
+// Images are served by the app; the engine only names them. The URL must be a same-origin path.
+export const themes = new ThemeEngine({ contract, imageUrl: (name) => `/api/icons/custom/${name}` });
+```
+
+- **Gradients** are DTCG 2025.10 `gradient` tokens: 2 to 16 `{ color, position }` stops, positions 0 to 1 in order. Stops can be aliases (`"{color.surface}"`), so each mode gets its own gradient. DTCG has no gradient shape or angle, so they are the sibling ID and angle tokens the contract links (`$type: "string"` and `$type: "number"` in the theme). Each can differ per mode.
+- **Images** are `$type: "string"` tokens whose value is the slot (`"backdrop"` or `"icon"`) or `"none"`. The image itself comes from the theme bundle and is stored by the app as `theme-<theme name>-<slot>`, e.g. `theme-ocean-backdrop`. A child theme that doesn't set an image inherits its base's (`theme-<base>-backdrop`). Only themes with lowercase names (letters, digits and `-`) can have images, so the names are always valid icon names.
+- **Layout:** `tile` repeats the image (at `tileSize` wide, or its own size); `cover` fills the screen and crops; `contain` fits inside it. Like any token, it can differ between dark and light modes.
+- **Contrast** can't be judged against a picture. Prefer transparent SVGs, which sit over the theme's background colour in either mode; keep full wallpapers (PNG, JPEG, WebP) subtle.
+
+`toCss` writes the tokens (`--backdrop-gradient: linear-gradient(135deg, …)`, `--brand-icon: url("/api/icons/custom/theme-ocean-icon")`) and, with the `backdrop` option, four layered properties to use together. The image is on top and the gradient is under it:
+
+```css
+body {
+  background-color: var(--color-surface);
+  background-image: var(--backdrop-layers);       /* url("…"), linear-gradient(…) */
+  background-repeat: var(--backdrop-repeat);      /* repeat, no-repeat */
+  background-size: var(--backdrop-size);          /* 96px, 100% 100% */
+  background-position: var(--backdrop-position);  /* 0 0, 0 0 */
+  background-attachment: fixed;
+}
+```
+
+Without `imageUrl`, images are left out of the CSS (as ID tokens are). The engine checks every URL `imageUrl` returns and throws `ThemeConfigError` if it isn't a plain same-origin path (`/` then letters, digits and `_ . ~ / -`; no `//`, `.` or `..` segments).
+
+## Theme bundles (backdrops and icons)
+
+A theme bundle is a `.zip` holding `theme.json` and, optionally, one backdrop (`backdrop.svg`, `.png`, `.jpg` or `.webp`) and one icon (`icon.svg`, `.png` or `.webp`), all at the top level. Nothing else is allowed: no folders, no other files (so not the `__MACOSX` folder macOS adds; create bundles with `zip -X` or a theme builder).
+
+```ts
+import { readThemeBundle } from '@diademwom/theme-engine/bundle';
+
+// 1. For a downloaded bundle, verify its signature and sha256 first.
+// 2. Unpack and check it in memory.
+const bundle = readThemeBundle(zipBytes);
+if (!bundle.ok) return showErrors(bundle.errors);
+
+// 3. Validate and install the theme with its images.
+const result = await themes.load('ocean', bundle.theme, { images: bundle.images, contrast: 'reject' });
+if (result.ok) {
+  for (const image of result.images) await icons.save(image.name, image.contentType, image.bytes); // theme-ocean-backdrop, …
+  for (const name of result.staleImages) await icons.delete(name); // images the previous version had
+}
+
+// After a restart, reload stored themes without their image files:
+await themes.load('ocean', storedJson, { images: 'installed' });
+```
+
+The app stores and serves the images (for example as saved icons, through its icon cache) and deletes `theme-<name>-*` when it uninstalls a theme. Visitors' browsers only ever load images from the app itself.
+
+Every image the theme uses must be in the bundle (`missing-image`), and every image in the bundle must be used (`unused-image`). `load` only accepts images that came from `readThemeBundle`.
+
+**How bundles are checked.** Archives are a classic attack surface, so `readThemeBundle` never extracts anything to disk and refuses anything unusual:
+
+| Risk | What the reader does |
+|---|---|
+| Path traversal (`../`), absolute paths, symlinks, folders | Names must exactly match the allowlist above; symlinks and directories are refused. Nothing is written to disk. |
+| Zip bombs | Size limits apply to the bytes actually inflated, not to the sizes the archive claims. Inflating stops as soon as an entry goes past its declared size or its limit. |
+| Duplicates and disagreeing headers | Duplicate names (in any letter case) are refused. Each local header must match the central directory, entries must fill the archive in order with no hidden data before or between them, and every entry's size and CRC-32 must match. |
+| Encryption, ZIP64, multi-part, unusual compression | Refused. Only stored and DEFLATE entries are read. |
+| Image bombs | PNG, JPEG and WebP headers are read, and images over 8192 px on either side are refused. |
+| Mislabelled files | The type is detected from the bytes and must match the extension. |
+| Active SVG content | icon-resolver's `prepareSvg` removes known harmless export leftovers, then the strict check runs again. Scripts, event handlers, external references, `@import` and `foreignObject` are refused. |
+
+Limits (change them with `readThemeBundle(bytes, { limits })`): the archive up to 3 MiB, `theme.json` up to 256 KiB, each image up to 1 MiB, and 8192 px per side. `theme.json` then goes through every check `load` applies to any theme.
+
 ## Theme format
 
 A theme is one self-contained JSON document. It's either a plain DTCG token tree or a DTCG 2025.10 resolver document with variants:
@@ -156,7 +249,10 @@ A theme is one self-contained JSON document. It's either a plain DTCG token tree
 | Shadow | One shadow object or an array of up to 8 |
 | Border | Color, width, and a keyword `style` |
 | Typography (opt-in) | Font family names, size, weight, line height, letter spacing |
-| ID (e.g. logo, color scheme) | `$type: "string"`, with a value from the contract's list |
+| ID (e.g. logo, color scheme, gradient shape, backdrop layout) | `$type: "string"`, with a value from the contract's list |
+| Angle | `$type: "number"`, degrees from 0 to 360 |
+| Gradient | `$type: "gradient"`: 2 to 16 `{ "color", "position" }` stops |
+| Image | `$type: "string"`: the slot (`"backdrop"` or `"icon"`) or `"none"`; the file comes from the theme bundle |
 
 Aliases (`"{color.primary}"`) work across sets, modifiers and inherited themes.
 
@@ -166,11 +262,11 @@ Aliases (`"{color.primary}"`) work across sets, modifiers and inherited themes.
 
 Themes are untrusted, including ones an administrator installs without reading. Every theme and every snapshot goes through these rules:
 
-- **Visual only.** The contract is an allowlist; a theme can't add tokens, supply selectors, raw CSS, scripts, URLs or layout, or provide its own logo.
+- **Visual only.** The contract is an allowlist; a theme can't add tokens, supply selectors, raw CSS, scripts, URLs or layout. Images come only from checked theme bundles, and the theme refers to them by slot name, never by URL.
 - **No external references.** `$ref` may only point to `#/sets/…` or `#/modifiers/…`. The parser's loader refuses every file and network request.
 - **Limits** on document size, nesting depth, node count, string length, token count, reference depth (8 hops), and variant count. Reference cycles and circular inheritance are rejected. All limits can be changed through `limits`.
 - **No prototype tricks.** Keys and token values named after `Object.prototype` members (`__proto__`, `constructor`, `toString`, `valueOf`, …) are rejected. Input is copied onto null-prototype objects before anything else reads it.
-- **CSS comes only from validated typed values** (numbers and keywords), never from strings the theme author wrote. Strings containing `; { } < > \ " ' ( )`, comments, `url(`, `@import`, URLs or paths are rejected.
+- **CSS comes only from validated typed values** (numbers and keywords), never from strings the theme author wrote. Strings containing `; { } < > \ " ' ( )`, comments, `url(`, `@import`, URLs or paths are rejected. The only `url(…)` in the output is built by the app's `imageUrl` from an engine-made image name, and is checked to be a plain same-origin path.
 - **Restricted names.** Theme, modifier and context names, and CSS prefixes, use only safe characters. Custom selectors from app code are checked for characters that could end the rule.
 - **Inert diagnostics.** Text taken from the theme is escaped (`\u003c`) in messages and percent-encoded in pointers. Every diagnostic field is printable ASCII with no `<`, `>`, `&` or backtick.
 - **No crashes from content.** Values are shape-checked before the parser sees them. If the parser fails anyway, the result is a diagnostic, not an exception.
@@ -185,7 +281,7 @@ npm run verify   # typecheck, lint, build, declaration check, tests (Node and Ch
 npm test         # both Vitest projects; or test:node / test:browser
 ```
 
-Browser tests use Playwright's Chromium: run `npx playwright install chromium-headless-shell` once. `npm run size` fails if the runtime goes over 11 KiB gzip or the full engine over 75 KiB. Design notes, including the parser's limits, are in [docs/DESIGN.md](docs/DESIGN.md); changes are in [CHANGELOG.md](CHANGELOG.md).
+Browser tests use Playwright's Chromium: run `npx playwright install chromium-headless-shell` once. `npm run size` fails if the runtime goes over 12.5 KiB gzip or the full engine over 75 KiB, or if the bundle reader leaks into either. Design notes, including the parser's limits, are in [docs/DESIGN.md](docs/DESIGN.md); changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

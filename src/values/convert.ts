@@ -1,7 +1,10 @@
 import type { TokenSpec, TokenValue } from '../contract/tokenTypes.js';
+import { AngleValue } from './AngleValue.js';
 import { BorderValue, STROKE_STYLES, type StrokeStyle } from './BorderValue.js';
 import { COLOR_SPACES, ColorValue, type ColorComponent, type ColorSpace } from './ColorValue.js';
 import { DIMENSION_UNITS, DimensionValue, type DimensionUnit } from './DimensionValue.js';
+import { GradientValue, type GradientStop } from './GradientValue.js';
+import { IMAGE_OWNER_PATTERN, ImageValue, NO_IMAGE, type ImageSlot } from './ImageValue.js';
 import { ShadowValue, type ShadowLayer } from './ShadowValue.js';
 import { FONT_FAMILY_PATTERN, TypographyValue } from './TypographyValue.js';
 
@@ -168,8 +171,61 @@ export function toId(value: unknown, ids: readonly string[]): string {
   return value;
 }
 
-/** Converts a parsed token value to the value type its spec declares. */
-export function convertValue(spec: TokenSpec, value: unknown): TokenValue {
+export function toAngle(value: unknown): AngleValue {
+  return new AngleValue(finite(value, 'an angle', [0, 360]));
+}
+
+export const MAX_GRADIENT_STOPS = 16;
+
+export function toGradient(value: unknown): GradientValue {
+  if (!Array.isArray(value) || value.length < 2 || value.length > MAX_GRADIENT_STOPS) {
+    throw new ValueError(`Expected a gradient to have between 2 and ${MAX_GRADIENT_STOPS} stops.`);
+  }
+  let previous = 0;
+  const stops = (value as readonly unknown[]).map((raw, index): GradientStop => {
+    const stop = record(raw, `gradient stop ${index + 1}`);
+    const position = finite(field(stop, 'position'), `the position of gradient stop ${index + 1}`, [0, 1]);
+    if (position < previous) {
+      throw new ValueError(`Expected gradient stop ${index + 1} not to come before the previous stop.`);
+    }
+    previous = position;
+    return { color: toColor(field(stop, 'color')), position };
+  });
+  return new GradientValue(stops);
+}
+
+/**
+ * A theme document sets an image token to its slot name or `"none"`; `owner` is the theme that
+ * supplied it. A snapshot carries `{ slot, owner }` instead.
+ */
+export function toImage(value: unknown, slot: ImageSlot, owner: string | undefined): ImageValue {
+  if (value === 'none') {
+    return NO_IMAGE;
+  }
+  if (value === slot && owner !== undefined && IMAGE_OWNER_PATTERN.test(owner)) {
+    return new ImageValue(slot, owner);
+  }
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const object = value as Readonly<Record<string, unknown>>;
+    const keys = Object.keys(object);
+    const snapshotOwner = field(object, 'owner');
+    if (
+      keys.length === 2 &&
+      field(object, 'slot') === slot &&
+      typeof snapshotOwner === 'string' &&
+      IMAGE_OWNER_PATTERN.test(snapshotOwner)
+    ) {
+      return new ImageValue(slot, snapshotOwner);
+    }
+  }
+  if (value === slot) {
+    throw new ValueError('Only themes with lowercase names (letters, digits and "-") can have images.');
+  }
+  throw new ValueError(`Expected "${slot}" or "none".`);
+}
+
+/** Converts a parsed token value to the value type its spec declares. `owner` names the theme that supplied an image. */
+export function convertValue(spec: TokenSpec, value: unknown, owner?: string): TokenValue {
   switch (spec.kind) {
     case 'color':
       return toColor(value);
@@ -183,5 +239,11 @@ export function convertValue(spec: TokenSpec, value: unknown): TokenValue {
       return toTypography(value);
     case 'id':
       return toId(value, spec.ids);
+    case 'angle':
+      return toAngle(value);
+    case 'gradient':
+      return toGradient(value);
+    case 'image':
+      return toImage(value, spec.slot, owner);
   }
 }

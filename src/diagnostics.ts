@@ -25,7 +25,11 @@ export type DiagnosticCode =
   | 'reference-cycle'
   | 'reference-too-deep'
   | 'parser-error'
-  | 'low-contrast';
+  | 'low-contrast'
+  | 'invalid-bundle'
+  | 'invalid-image'
+  | 'missing-image'
+  | 'unused-image';
 
 export type DiagnosticSeverity = 'error' | 'warning';
 
@@ -59,6 +63,8 @@ export interface ContrastWarning extends Diagnostic {
   /** Measured WCAG contrast ratio, rounded to two decimals. */
   readonly ratio: number;
   readonly minRatio: number;
+  /** For a gradient background: the (zero-based) index of the stop with the lowest contrast. */
+  readonly stop?: number;
 }
 
 export interface DiagnosticInit {

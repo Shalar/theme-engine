@@ -1,6 +1,6 @@
 import type { ThemeContract } from '../contract/ThemeContract.js';
 import type { CssTokenPath, ResolvedTokens, TokenContract, TokenPath, TokenValue } from '../contract/tokenTypes.js';
-import { assertSelector, cssVariableName, declarationsFor, writeRule } from '../css/CssWriter.js';
+import { assertSelector, cssVariableName, declarationsFor, writeRule, type ImageUrlBuilder } from '../css/CssWriter.js';
 import { UnknownTokenError } from '../errors/errors.js';
 import type { ThemeDocument } from '../parse/ThemeDocument.js';
 
@@ -54,6 +54,7 @@ export interface ThemeInit<TTokens extends TokenContract> {
   readonly variants: readonly ThemeVariant[];
   readonly values: ReadonlyMap<string, ReadonlyMap<string, TokenValue>>;
   readonly cssPrefix: string | undefined;
+  readonly imageUrl: ImageUrlBuilder | undefined;
   readonly isFallback: boolean;
 }
 
@@ -148,7 +149,8 @@ export class Theme<TTokens extends TokenContract> {
 
   /**
    * Custom property declarations for every variant (plus `color-scheme` when the contract names a
-   * color scheme token). Does not touch the DOM. Output is deterministic.
+   * color scheme token, and the backdrop properties when it sets `backdrop`). Does not touch the DOM.
+   * Output is deterministic. Throws `ThemeConfigError` if the app's `imageUrl` returns an unsafe URL.
    */
   public toCss(options: CssOutputOptions = {}): string {
     const rules: string[] = [];
@@ -190,7 +192,13 @@ export class Theme<TTokens extends TokenContract> {
 
   private rule(selector: string, variant: ThemeVariant): string {
     const values = this.valuesOf(variant);
-    const declarations = declarationsFor(values, this.#init.cssPrefix);
+    const contract = this.#init.contract;
+    const declarations = declarationsFor(values, {
+      prefix: this.#init.cssPrefix,
+      specOf: (path) => contract.specOf(path),
+      imageUrl: this.#init.imageUrl,
+      backdrop: contract.backdrop,
+    });
     const schemePath = this.#init.contract.colorScheme;
     const scheme = schemePath === undefined ? undefined : values.get(schemePath);
     return writeRule(selector, typeof scheme === 'string' ? [['color-scheme', scheme], ...declarations] : declarations);

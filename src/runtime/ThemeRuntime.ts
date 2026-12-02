@@ -82,6 +82,7 @@ export class ThemeRuntime<TTokens extends TokenContract> extends ThemeRegistry<T
       variants,
       values,
       cssPrefix: this.cssPrefix,
+      imageUrl: this.imageUrl,
       isFallback: false,
     });
     this.store(name, theme, options.protected === true);

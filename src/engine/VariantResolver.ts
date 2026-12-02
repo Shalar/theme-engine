@@ -23,6 +23,12 @@ function shapeProblem(dtcgType: string, value: JsonValue): string | undefined {
   switch (dtcgType) {
     case 'string':
       return typeof value === 'string' ? undefined : 'Expected a string.';
+    case 'number':
+      return typeof value === 'number' ? undefined : 'Expected a number.';
+    case 'gradient':
+      return isJsonArray(value) && value.length > 0 && value.every((stop) => isJsonObject(stop))
+        ? undefined
+        : 'Expected a gradient: a non-empty array of { color, position } stops.';
     case 'shadow':
       return isObject || (isJsonArray(value) && value.length > 0 && value.every((layer) => isJsonObject(layer) || aliasTarget(layer) !== undefined))
         ? undefined
@@ -101,7 +107,7 @@ export class VariantResolver<TTokens extends TokenContract> {
         throw new Error(`Parser output is missing ${path}.`);
       }
       try {
-        values.set(path, convertValue(spec, parsed.value));
+        values.set(path, convertValue(spec, parsed.value, collected.get(path)?.owner));
       } catch (error: unknown) {
         if (!(error instanceof ValueError)) {
           throw error;
@@ -139,6 +145,17 @@ export class VariantResolver<TTokens extends TokenContract> {
         this.bag.error({
           code: 'type-mismatch',
           message: `Token ${quote(token.path)} must be of type "${expected}", not ${quote(token.type)}.`,
+          tokenPath: token.path,
+          pointer: token.pointer,
+          variant,
+        });
+        continue;
+      }
+      if (this.contract.specOf(token.path)?.kind === 'image' && aliasTarget(token.value) !== undefined) {
+        ok = false;
+        this.bag.error({
+          code: 'invalid-value',
+          message: `Token ${quote(token.path)}: image tokens cannot be aliases; set the slot name or "none".`,
           tokenPath: token.path,
           pointer: token.pointer,
           variant,
