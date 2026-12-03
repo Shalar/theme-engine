@@ -56,7 +56,7 @@ const CSS_RULE = /^[^{}]+ \{\n(?: {2}(?:--[a-z0-9-]+|color-scheme): [a-z0-9 .,()
  * The backdrop contract adds gradients, angles and app-built image URLs: values may contain
  * `deg`, `%`, `*-gradient(…)`, and `url("/…")` whose path comes only from `imageUrl`.
  */
-const BACKDROP_RULE = /^[^{}]+ \{\n(?: {2}--[a-z0-9-]+: (?:url\("\/api\/icons\/custom\/theme-[a-z0-9-]+-(?:backdrop|icon)"\)|[a-z0-9 .,()/%-])+;\n)+\}$/;
+const BACKDROP_RULE = /^[^{}]+ \{\n(?: {2}--[a-z0-9-]+: (?:url\("\/api\/icons\/custom\/theme-[a-z0-9-]+-(?:backdrop|icon)(?:-light|-dark)?"\)|[a-z0-9 .,()/%-])+;\n)+\}$/;
 
 const stopish = fc.oneof(
   jsonish,
@@ -67,7 +67,7 @@ const BACKDROP_VALUES: Record<string, fc.Arbitrary<unknown>> = {
   gradient: fc.oneof(jsonish, fc.array(stopish, { maxLength: 20 })),
   'gradient-shape': fc.oneof(hostileString, fc.constantFrom('linear', 'radial', 'conic')),
   'gradient-angle': fc.oneof(jsonish, fc.double(), fc.integer()),
-  image: fc.oneof(hostileString, fc.constantFrom('backdrop', 'icon', 'none', '{brand.icon}')),
+  image: fc.oneof(hostileString, fc.constantFrom('backdrop', 'backdrop-light', 'backdrop-dark', 'backdrop-dim', 'icon', 'icon-dark', 'none', '{brand.icon}')),
   layout: fc.oneof(hostileString, fc.constantFrom('tile', 'cover', 'contain', 'stretch')),
 };
 
@@ -214,7 +214,7 @@ describe('fuzzing', () => {
     const snapshot = loaded.ok ? loaded.theme.toSnapshot() : undefined;
     const client = new ThemeRuntime({ contract: backdropContract, imageUrl: iconUrl, logger: new MemoryLogger() });
     fc.assert(
-      fc.property(fc.nat({ max: 9 }), fc.nat({ max: 1 }), fc.oneof(jsonish, stopish, fc.record({ slot: hostileString, owner: hostileString })), (index, which, value) => {
+      fc.property(fc.nat({ max: 9 }), fc.nat({ max: 1 }), fc.oneof(jsonish, stopish, fc.record({ slot: hostileString, owner: hostileString }), fc.record({ slot: fc.constantFrom('backdrop', 'icon'), owner: hostileString, mode: hostileString })), (index, which, value) => {
         const copy = JSON.parse(JSON.stringify(snapshot)) as { variants: { tokens: [string, unknown][] }[] };
         const entry = copy.variants[which]?.tokens[index];
         if (entry !== undefined) {

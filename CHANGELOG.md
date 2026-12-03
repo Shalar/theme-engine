@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+Light and dark modes can have their own images, and themes can have a single mode.
+
+### Added
+- **Per-mode images:** image tokens also accept `"backdrop-light"`, `"backdrop-dark"`, `"icon-light"` and `"icon-dark"`. They are stored as `theme-<theme>-<slot>-<mode>` (e.g. `theme-ocean-backdrop-dark`). The plain slot names stay, for single-mode themes and images shared by both modes. `ImageValue`, `CheckedImage` and `ThemeImage` gain `mode`, and `CheckedImage` gains `file` (`backdrop-dark`). Snapshots carry `mode` for per-mode images.
+- **Bundles** may hold `backdrop-light.*`, `backdrop-dark.*`, `icon-light.*` and `icon-dark.*` beside the plain files: at most one file per name, up to six images.
+- **`themeImageNames(theme)`** lists every image name a theme can own, for deleting them after `unload` without a prefix match (which would also match a theme named `<theme>-…`).
+- Exports `IMAGE_MODES`, `ImageMode` and `imageFile`.
+
+### Changed
+- **Single-mode themes and inheritance:** a theme that declares a modifier defines that modifier's contexts and default. A child declaring `mode` with only `dark` is now dark-only, instead of also inheriting its base's `light`. A child that doesn't declare the modifier still keeps all of the base's modes.
+- Default bundle size limit raised from 3 MiB to 6 MiB, and the entry limit is now 7 (`theme.json` plus six images).
+- `imageName(owner, slot, mode?)` takes an optional mode.
+
 ## 0.3.0
 
 Themes can carry a backdrop image, an icon and gradient backgrounds (Shalar/theme-engine#1).

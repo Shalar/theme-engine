@@ -4,7 +4,7 @@ import { BorderValue, STROKE_STYLES, type StrokeStyle } from './BorderValue.js';
 import { COLOR_SPACES, ColorValue, type ColorComponent, type ColorSpace } from './ColorValue.js';
 import { DIMENSION_UNITS, DimensionValue, type DimensionUnit } from './DimensionValue.js';
 import { GradientValue, type GradientStop } from './GradientValue.js';
-import { IMAGE_OWNER_PATTERN, ImageValue, NO_IMAGE, type ImageSlot } from './ImageValue.js';
+import { IMAGE_MODES, IMAGE_OWNER_PATTERN, imageFile, ImageValue, NO_IMAGE, type ImageSlot } from './ImageValue.js';
 import { ShadowValue, type ShadowLayer } from './ShadowValue.js';
 import { FONT_FAMILY_PATTERN, TypographyValue } from './TypographyValue.js';
 
@@ -195,33 +195,40 @@ export function toGradient(value: unknown): GradientValue {
 }
 
 /**
- * A theme document sets an image token to its slot name or `"none"`; `owner` is the theme that
- * supplied it. A snapshot carries `{ slot, owner }` instead.
+ * A theme document sets an image token to its slot name (`"backdrop"`), its slot name for one mode
+ * (`"backdrop-light"`, `"backdrop-dark"`) or `"none"`; `owner` is the theme that supplied it. A
+ * snapshot carries `{ slot, owner }` instead, with `mode` for a per-mode image.
  */
 export function toImage(value: unknown, slot: ImageSlot, owner: string | undefined): ImageValue {
   if (value === 'none') {
     return NO_IMAGE;
   }
-  if (value === slot && owner !== undefined && IMAGE_OWNER_PATTERN.test(owner)) {
-    return new ImageValue(slot, owner);
+  const choices = [null, ...IMAGE_MODES].map((mode) => ({ mode, file: imageFile(slot, mode) }));
+  const chosen = choices.find((choice) => choice.file === value);
+  if (chosen !== undefined) {
+    if (owner === undefined || !IMAGE_OWNER_PATTERN.test(owner)) {
+      throw new ValueError('Only themes with lowercase names (letters, digits and "-") can have images.');
+    }
+    return new ImageValue(slot, owner, chosen.mode);
   }
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     const object = value as Readonly<Record<string, unknown>>;
     const keys = Object.keys(object);
     const snapshotOwner = field(object, 'owner');
+    const snapshotMode = field(object, 'mode');
+    const mode = IMAGE_MODES.find((candidate) => candidate === snapshotMode);
     if (
-      keys.length === 2 &&
+      keys.length === (snapshotMode === undefined ? 2 : 3) &&
+      keys.every((key) => key === 'slot' || key === 'owner' || key === 'mode') &&
       field(object, 'slot') === slot &&
+      (snapshotMode === undefined || mode !== undefined) &&
       typeof snapshotOwner === 'string' &&
       IMAGE_OWNER_PATTERN.test(snapshotOwner)
     ) {
-      return new ImageValue(slot, snapshotOwner);
+      return new ImageValue(slot, snapshotOwner, mode ?? null);
     }
   }
-  if (value === slot) {
-    throw new ValueError('Only themes with lowercase names (letters, digits and "-") can have images.');
-  }
-  throw new ValueError(`Expected "${slot}" or "none".`);
+  throw new ValueError(`Expected ${choices.map((choice) => `"${choice.file}"`).join(', ')} or "none".`);
 }
 
 /** Converts a parsed token value to the value type its spec declares. `owner` names the theme that supplied an image. */

@@ -42,6 +42,52 @@ describe('readThemeBundle', () => {
     ]);
   });
 
+  test('per-mode images are read and installed under per-mode names', async () => {
+    const theme = JSON.parse(THEME) as { modifiers: { mode: { contexts: { dark: { backdrop: Record<string, unknown> }[] } } } };
+    const dark = theme.modifiers.mode.contexts.dark[0];
+    if (dark !== undefined) {
+      dark.backdrop.image = { $value: 'backdrop-dark' };
+    }
+    const bundle = readThemeBundle(
+      writeZip([
+        { name: 'theme.json', data: JSON.stringify(theme) },
+        { name: 'backdrop.png', data: pngHeader(16, 16) },
+        { name: 'backdrop-dark.webp', data: webpHeader(16, 16) },
+        { name: 'icon.svg', data: SVG },
+      ]),
+    );
+    expect(errorsOf(bundle)).toBe('');
+    if (!bundle.ok) {
+      return;
+    }
+    expect(bundle.images.map((image) => [image.file, image.slot, image.mode])).toEqual([
+      ['backdrop', 'backdrop', null],
+      ['backdrop-dark', 'backdrop', 'dark'],
+      ['icon', 'icon', null],
+    ]);
+    const engine = createBackdropEngine();
+    const result = await engine.load('ocean', bundle.theme, { images: bundle.images });
+    expect(result.errors).toEqual([]);
+    expect(result.ok && result.images.map((image) => [image.name, image.mode])).toEqual([
+      ['theme-ocean-backdrop', null],
+      ['theme-ocean-backdrop-dark', 'dark'],
+      ['theme-ocean-icon', null],
+    ]);
+    // The same bundle against a theme that has no dark backdrop: the extra image is unused.
+    const plain = await engine.validate('ocean', THEME, { images: bundle.images });
+    expect(plain.errors.map((error) => error.message)).toEqual(['The bundle has a "backdrop-dark" image, but no token of this theme uses it.']);
+  });
+
+  test('a bundle can hold a plain, a light and a dark image for each slot', () => {
+    const files: ZipFile[] = [{ name: 'theme.json', data: THEME }];
+    for (const stem of ['backdrop', 'backdrop-light', 'backdrop-dark', 'icon', 'icon-light', 'icon-dark']) {
+      files.push({ name: `${stem}.png`, data: pngHeader(4, 4) });
+    }
+    const result = readThemeBundle(writeZip(files));
+    expect(errorsOf(result)).toBe('');
+    expect(result.ok && result.images.length).toBe(6);
+  });
+
   test('stored entries, JPEG and WebP images are accepted', () => {
     for (const [name, bytes] of [
       ['backdrop.jpg', jpegHeader(1920, 1080)],
@@ -62,7 +108,7 @@ describe('readThemeBundle', () => {
 
   describe('archive attacks', () => {
     test('path traversal, absolute paths, folders and unknown names are refused', () => {
-      for (const name of ['../theme.json', '/theme.json', 'x/../theme.json', 'themes/theme.json', 'C:\\theme.json', 'theme.json ', 'backdrop.gif', 'readme.txt', 'icon.jpg']) {
+      for (const name of ['../theme.json', '/theme.json', 'x/../theme.json', 'themes/theme.json', 'C:\\theme.json', 'theme.json ', 'backdrop.gif', 'readme.txt', 'icon.jpg', 'backdrop-dim.png', 'icon-dark.jpg', 'backdrop-dark-dark.png', 'backdrop_dark.png']) {
         expectRefused([{ name: 'theme.json', data: THEME }, { name, data: 'x' }], /not an allowed file name/);
       }
       expectRefused([{ name: 'theme.json', data: THEME }, { name: 'backdrop.svg', data: SVG, localName: '../backdrop.svg' }], /does not match the central directory/);
@@ -77,6 +123,10 @@ describe('readThemeBundle', () => {
     test('duplicate names are refused, including case variants', () => {
       expectRefused([{ name: 'theme.json', data: THEME }, { name: 'theme.json', data: '{}' }], /more than once/);
       expectRefused([{ name: 'backdrop.svg', data: SVG }, { name: 'theme.json', data: THEME }, { name: 'backdrop.png', data: pngHeader(1, 1) }], /only one "backdrop"/);
+      expectRefused(
+        [{ name: 'theme.json', data: THEME }, { name: 'icon-dark.svg', data: SVG }, { name: 'icon-dark.webp', data: webpHeader(1, 1) }],
+        /only one "icon-dark"/,
+      );
     });
 
     test('encrypted entries are refused', () => {
@@ -104,10 +154,10 @@ describe('readThemeBundle', () => {
     });
 
     test('oversized archives, too many entries and broken structure are refused', () => {
-      expectRefused(new Uint8Array(3 * MIB + 1), /larger than/);
+      expectRefused(new Uint8Array(6 * MIB + 1), /larger than/);
       expectRefused(new TextEncoder().encode('not a zip at all'), /Not a ZIP archive/);
       expectRefused(writeZip([{ name: 'theme.json', data: THEME }], { prefix: new TextEncoder().encode('MZ-prefix') }), /hidden data/);
-      expectRefused(writeZip([{ name: 'theme.json', data: THEME }], { entryCount: 9 }), /between 1 and 9 files|damaged/);
+      expectRefused(writeZip([{ name: 'theme.json', data: THEME }], { entryCount: 8 }), /between 1 and 7 files|damaged/);
       expectRefused([{ name: 'backdrop.svg', data: SVG }], /must contain "theme.json"/);
       expectRefused([{ name: 'theme.json', data: new Uint8Array([0x7b, 0xff, 0x7d]) }], /not valid UTF-8/);
       const truncated = writeZip([{ name: 'theme.json', data: THEME }]).subarray(0, 80);
@@ -169,7 +219,7 @@ describe('readThemeBundle', () => {
       const forged = { slot: 'backdrop', contentType: 'image/svg+xml', bytes: new Uint8Array(), cleaned: [] } as unknown as CheckedImage;
       const result = await engine.validate('ocean', THEME, { images: [forged] });
       expect(result.errors[0]?.code).toBe('invalid-image');
-      expect(() => new CheckedImage(Symbol('x') as never, 'icon', 'image/png', new Uint8Array(), [])).toThrow(TypeError);
+      expect(() => new CheckedImage(Symbol('x') as never, 'icon', null, 'image/png', new Uint8Array(), [])).toThrow(TypeError);
     });
 
     test('checked image bytes cannot be changed from outside', () => {
