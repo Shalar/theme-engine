@@ -8,7 +8,7 @@ import { ThemeDocument } from '../parse/ThemeDocument.js';
 import { Prescan } from '../safety/Prescan.js';
 import { ColorValue } from '../values/ColorValue.js';
 import { GradientValue } from '../values/GradientValue.js';
-import { imageName, ImageValue, type ImageSlot } from '../values/ImageValue.js';
+import { imageFile, imageName, ImageValue, type ImageMode, type ImageSlot } from '../values/ImageValue.js';
 import { Theme, THEME_TOKEN, type ThemeVariant } from './Theme.js';
 import { ThemeRegistry, type ThemeRegistryOptions } from './ThemeRegistry.js';
 import { enumerateVariants } from './variants.js';
@@ -41,10 +41,12 @@ export interface ThemeLoadOptions {
   readonly images?: readonly CheckedImage[] | 'installed';
 }
 
-/** An image to store under `name` (e.g. as the saved icon `theme-ocean-backdrop`). */
+/** An image to store under `name` (e.g. as the saved icon `theme-ocean-backdrop` or `theme-ocean-backdrop-dark`). */
 export interface ThemeImage {
   readonly name: string;
   readonly slot: ImageSlot;
+  /** The mode the image is for, or `null` for one image shared by every mode. */
+  readonly mode: ImageMode | null;
   readonly contentType: ImageContentType;
   readonly bytes: Uint8Array;
   /** SVG export-tool leftovers that were repaired. */
@@ -125,7 +127,7 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
 
   /**
    * Names of every image a loaded theme uses, its own or inherited, sorted. After `unload`, delete a
-   * theme's images (`theme-<name>-*`) only if they aren't listed here: themes that extended it keep
+   * theme's images (`themeImageNames(name)`) only if they aren't listed here: themes that extended it keep
    * their built versions, inherited images included.
    */
   public imagesInUse(): readonly string[] {
@@ -263,7 +265,8 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
   }
 
   /**
-   * Matches the images this theme uses (its own slots, not inherited ones) against the supplied images.
+   * Matches the images this theme uses (its own, not inherited ones) against the supplied images, by
+   * file: `backdrop`, `backdrop-light` and `backdrop-dark` are separate images.
    * Returns the images to store, or `undefined` after reporting a problem.
    */
   private checkImages(
@@ -273,51 +276,62 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
     supplied: readonly CheckedImage[] | 'installed' | undefined,
     bag: DiagnosticBag,
   ): readonly ThemeImage[] | undefined {
-    const used = new Map<ImageSlot, string>();
+    // Keyed by file stem (`backdrop`, `backdrop-dark`): the first token path that uses it.
+    const used = new Map<string, string>();
     for (const variant of variants) {
       for (const [path, value] of values.get(variant.id) ?? []) {
-        if (value instanceof ImageValue && value.slot !== null && value.owner === name && !used.has(value.slot)) {
-          used.set(value.slot, path);
+        if (value instanceof ImageValue && value.slot !== null && value.owner === name) {
+          const file = imageFile(value.slot, value.mode);
+          if (!used.has(file)) {
+            used.set(file, path);
+          }
         }
       }
     }
     if (supplied === 'installed') {
       return [];
     }
-    const bySlot = new Map<ImageSlot, CheckedImage>();
+    const byFile = new Map<string, CheckedImage>();
     for (const image of supplied ?? []) {
       if (!(image instanceof CheckedImage)) {
         bag.error({ code: 'invalid-image', message: 'Images must come from readThemeBundle.' });
         return undefined;
       }
-      if (bySlot.has(image.slot)) {
-        bag.error({ code: 'invalid-image', message: `More than one ${quote(image.slot)} image was supplied.` });
+      if (byFile.has(image.file)) {
+        bag.error({ code: 'invalid-image', message: `More than one ${quote(image.file)} image was supplied.` });
         return undefined;
       }
-      bySlot.set(image.slot, image);
+      byFile.set(image.file, image);
     }
     let ok = true;
-    for (const [slot, path] of used) {
-      if (!bySlot.has(slot)) {
+    for (const [file, path] of used) {
+      if (!byFile.has(file)) {
         ok = false;
         bag.error({
           code: 'missing-image',
-          message: `Token ${quote(path)} uses the ${quote(slot)} image, but the theme was loaded without it. Load the theme bundle, or pass images: 'installed' if the app already stored it.`,
+          message: `Token ${quote(path)} uses the ${quote(file)} image, but the theme was loaded without it. Load the theme bundle, or pass images: 'installed' if the app already stored it.`,
           tokenPath: path,
         });
       }
     }
-    for (const slot of bySlot.keys()) {
-      if (!used.has(slot)) {
+    for (const file of byFile.keys()) {
+      if (!used.has(file)) {
         ok = false;
-        bag.error({ code: 'unused-image', message: `The bundle has a ${quote(slot)} image, but no token of this theme uses it.` });
+        bag.error({ code: 'unused-image', message: `The bundle has a ${quote(file)} image, but no token of this theme uses it.` });
       }
     }
     if (!ok) {
       return undefined;
     }
-    return [...bySlot.values()].map((image) =>
-      Object.freeze({ name: imageName(name, image.slot), slot: image.slot, contentType: image.contentType, bytes: image.bytes, cleaned: image.cleaned }),
+    return [...byFile.values()].map((image) =>
+      Object.freeze({
+        name: imageName(name, image.slot, image.mode),
+        slot: image.slot,
+        mode: image.mode,
+        contentType: image.contentType,
+        bytes: image.bytes,
+        cleaned: image.cleaned,
+      }),
     );
   }
 

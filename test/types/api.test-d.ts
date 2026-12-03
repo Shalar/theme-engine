@@ -7,6 +7,7 @@ import {
   type AngleValue,
   type BorderValue,
   type GradientValue,
+  type ImageMode,
   type ImageValue,
   type ThemeImage,
   type ContractTokens,
@@ -134,10 +135,12 @@ describe('backdrop, gradient and image types', () => {
     expectTypeOf(engine.getToken('x', 'backdrop.gradient')).toEqualTypeOf<GradientValue>();
     expectTypeOf(engine.getToken('x', 'backdrop.gradient-angle')).toEqualTypeOf<AngleValue>();
     expectTypeOf(engine.getToken('x', 'backdrop.image')).toEqualTypeOf<ImageValue>();
+    expectTypeOf(engine.getToken('x', 'backdrop.image').mode).toEqualTypeOf<ImageMode | null>();
     expectTypeOf(engine.getToken('x', 'backdrop.layout')).toEqualTypeOf<'tile' | 'cover' | 'contain'>();
     const result = await engine.load('x', {}, { images: 'installed' });
     if (result.ok) {
       expectTypeOf(result.images).toEqualTypeOf<readonly ThemeImage[]>();
+      expectTypeOf<ThemeImage['mode']>().toEqualTypeOf<'light' | 'dark' | null>();
       expectTypeOf(result.staleImages).toEqualTypeOf<readonly string[]>();
     }
     // @ts-expect-error -- images come from readThemeBundle

@@ -68,6 +68,7 @@ await themes.load('coral', coralJson, { extends: 'ocean' });
 
 - **Invalid content is a normal result** (`ok: false`), never an exception. Reloading a name replaces the theme only if the new version is valid.
 - **Reloading a base rebuilds its children.** `result.dependents` reports each rebuild; a child that no longer builds keeps its previous version.
+- **A child keeps its base's modes unless it declares its own.** A child whose document declares a modifier (such as `mode`) defines that modifier's contexts and default: one declaring only `dark` is a dark-only theme and doesn't inherit the base's `light`, though the base's dark tokens still apply. List both (`"light": [], "dark": […]`) to keep both. A child that doesn't declare the modifier keeps all of the base's modes.
 - **Loads run one at a time, in call order.** `names()` lists the loaded themes, and `unload(name)` returns `false` for a protected theme.
 
 ### 3. Installing third-party themes
@@ -147,7 +148,7 @@ export const contract = defineContract(
     'backdrop.gradient': token.gradient({ shape: 'backdrop.gradient-shape', angle: 'backdrop.gradient-angle' }),
     'backdrop.gradient-shape': token.id(['linear', 'radial']),
     'backdrop.gradient-angle': token.angle(), // degrees, 0 to 360
-    'backdrop.image': token.image('backdrop'), // the theme sets "backdrop" or "none"
+    'backdrop.image': token.image('backdrop'), // "backdrop", "backdrop-light", "backdrop-dark" or "none"
     'backdrop.layout': token.id(['tile', 'cover', 'contain']),
     'backdrop.tile-size': token.dimension(), // tile width; 0 = the image's own size
     'brand.icon': token.image('icon'),
@@ -167,7 +168,7 @@ export const themes = new ThemeEngine({ contract, imageUrl: (name) => `/api/icon
 ```
 
 - **Gradients** are DTCG 2025.10 `gradient` tokens: 2 to 16 `{ color, position }` stops, positions 0 to 1 in order. Stops can be aliases (`"{color.surface}"`), so each mode gets its own gradient. DTCG has no gradient shape or angle, so they are the sibling ID and angle tokens the contract links (`$type: "string"` and `$type: "number"` in the theme). Each can differ per mode.
-- **Images** are `$type: "string"` tokens whose value is the slot (`"backdrop"` or `"icon"`) or `"none"`. The image itself comes from the theme bundle and is stored by the app as `theme-<theme name>-<slot>`, e.g. `theme-ocean-backdrop`. A child theme that doesn't set an image inherits its base's (`theme-<base>-backdrop`). Only themes with lowercase names (letters, digits and `-`) can have images, so the names are always valid icon names.
+- **Images** are `$type: "string"` tokens whose value is the slot (`"backdrop"` or `"icon"`), the slot for one mode (`"backdrop-light"`, `"backdrop-dark"`, `"icon-light"`, `"icon-dark"`) or `"none"`. The image itself comes from the theme bundle and is stored by the app as `theme-<theme name>-<slot>[-<mode>]`, e.g. `theme-ocean-backdrop` or `theme-ocean-backdrop-dark`. Use the plain slot for an image shared by every mode (or a single-mode theme), and the per-mode names where light and dark differ, for example `"backdrop"` in the base set and `"backdrop-dark"` in the `dark` context. The suffix is only part of the file name; it isn't tied to a modifier. A child theme that doesn't set an image inherits its base's (`theme-<base>-backdrop`). Only themes with lowercase names (letters, digits and `-`) can have images, so the names are always valid icon names.
 - **Layout:** `tile` repeats the image (at `tileSize` wide, or its own size); `cover` fills the screen and crops; `contain` fits inside it. Like any token, it can differ between dark and light modes.
 - **Contrast** can't be judged against a picture. Prefer transparent SVGs, which sit over the theme's background colour in either mode; keep full wallpapers (PNG, JPEG, WebP) subtle.
 
@@ -188,10 +189,11 @@ Without `imageUrl`, images are left out of the CSS (as ID tokens are). The engin
 
 ## Theme bundles (backdrops and icons)
 
-A theme bundle is a `.zip` holding `theme.json` and, optionally, one backdrop (`backdrop.svg`, `.png`, `.jpg` or `.webp`) and one icon (`icon.svg`, `.png` or `.webp`), all at the top level. Nothing else is allowed: no folders, no other files (so not the `__MACOSX` folder macOS adds; create bundles with `zip -X` or a theme builder).
+A theme bundle is a `.zip` holding `theme.json` and, optionally, backdrops (`backdrop.svg`, `.png`, `.jpg` or `.webp`) and icons (`icon.svg`, `.png` or `.webp`), each plain or per mode (`backdrop-light.png`, `backdrop-dark.webp`, `icon-dark.svg`, …), all at the top level. Each name has at most one file, so a bundle holds up to six images. Every image in the bundle must be used by the theme. Nothing else is allowed: no folders, no other files (so not the `__MACOSX` folder macOS adds; create bundles with `zip -X` or a theme builder).
 
 ```ts
 import { readThemeBundle } from '@diademwom/theme-engine/bundle';
+import { themeImageNames } from '@diademwom/theme-engine';
 
 // 1. For a downloaded bundle, verify its signature and sha256 first.
 // 2. Unpack and check it in memory.
@@ -208,7 +210,7 @@ if (result.ok) {
 // Uninstalling: themes that extended this one keep inherited images, so delete only unused ones.
 themes.unload('ocean');
 const inUse = new Set(themes.imagesInUse());
-for (const name of ['theme-ocean-backdrop', 'theme-ocean-icon']) if (!inUse.has(name)) await icons.delete(name);
+for (const name of themeImageNames('ocean')) if (!inUse.has(name)) await icons.delete(name); // ignore names never stored
 
 // After a restart, reload stored themes without their image files:
 await themes.load('ocean', storedJson, { images: 'installed' });
@@ -230,7 +232,7 @@ Every image the theme uses must be in the bundle (`missing-image`), and every im
 | Mislabelled files | The type is detected from the bytes and must match the extension. |
 | Active SVG content | icon-resolver's `prepareSvg` removes known harmless export leftovers, then the strict check runs again. Scripts, event handlers, external references, `@import` and `foreignObject` are refused. |
 
-Limits (change them with `readThemeBundle(bytes, { limits })`): the archive up to 3 MiB, `theme.json` up to 256 KiB, each image up to 1 MiB, and 8192 px per side. `theme.json` then goes through every check `load` applies to any theme.
+Limits (change them with `readThemeBundle(bytes, { limits })`): the archive up to 6 MiB, `theme.json` up to 256 KiB, each image up to 1 MiB, and 8192 px per side. `theme.json` then goes through every check `load` applies to any theme.
 
 ## Theme format
 
@@ -257,7 +259,7 @@ A theme is one self-contained JSON document. It's either a plain DTCG token tree
 | ID (e.g. logo, color scheme, gradient shape, backdrop layout) | `$type: "string"`, with a value from the contract's list |
 | Angle | `$type: "number"`, degrees from 0 to 360 |
 | Gradient | `$type: "gradient"`: 2 to 16 `{ "color", "position" }` stops |
-| Image | `$type: "string"`: the slot (`"backdrop"` or `"icon"`) or `"none"`; the file comes from the theme bundle |
+| Image | `$type: "string"`: the slot (`"backdrop"` or `"icon"`), optionally with `-light` or `-dark`, or `"none"`; the file comes from the theme bundle |
 
 Aliases (`"{color.primary}"`) work across sets, modifiers and inherited themes.
 

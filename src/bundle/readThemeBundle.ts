@@ -2,7 +2,7 @@ import { findSvgActiveContent, prepareSvg, sniffImageType } from '@diademwom/ico
 import { DiagnosticBag, escapeText, quote, type Diagnostic } from '../diagnostics.js';
 import { ThemeConfigError } from '../errors/errors.js';
 import { DEFAULT_LIMITS } from '../safety/limits.js';
-import type { ImageSlot } from '../values/ImageValue.js';
+import { IMAGE_MODES, IMAGE_SLOTS, imageFile, type ImageMode, type ImageSlot } from '../values/ImageValue.js';
 import { CHECKED_IMAGE_TOKEN, CheckedImage, type ImageContentType } from './CheckedImage.js';
 import { pixelSize } from './imageHeader.js';
 import { readZip, ZipError } from './zip.js';
@@ -20,7 +20,7 @@ export interface BundleLimits {
 }
 
 export const DEFAULT_BUNDLE_LIMITS: BundleLimits = Object.freeze({
-  maxBundleBytes: 3 * 1024 * 1024,
+  maxBundleBytes: 6 * 1024 * 1024,
   maxThemeBytes: DEFAULT_LIMITS.maxBytes,
   maxImageBytes: 1024 * 1024,
   maxImageSide: 8192,
@@ -44,22 +44,40 @@ export type ThemeBundleResult =
   | { readonly ok: false; readonly errors: readonly Diagnostic[] };
 
 const THEME_FILE = 'theme.json';
-/** Every file name a bundle may contain, with the slot and the type its bytes must have. */
-const IMAGE_FILES: ReadonlyMap<string, { readonly slot: ImageSlot; readonly type: ImageContentType }> = new Map([
-  ['backdrop.svg', { slot: 'backdrop', type: 'image/svg+xml' }],
-  ['backdrop.png', { slot: 'backdrop', type: 'image/png' }],
-  ['backdrop.jpg', { slot: 'backdrop', type: 'image/jpeg' }],
-  ['backdrop.jpeg', { slot: 'backdrop', type: 'image/jpeg' }],
-  ['backdrop.webp', { slot: 'backdrop', type: 'image/webp' }],
-  ['icon.svg', { slot: 'icon', type: 'image/svg+xml' }],
-  ['icon.png', { slot: 'icon', type: 'image/png' }],
-  ['icon.webp', { slot: 'icon', type: 'image/webp' }],
-] as const);
-const MAX_ENTRIES = 1 + IMAGE_FILES.size;
+interface ImageFileSpec {
+  readonly slot: ImageSlot;
+  readonly mode: ImageMode | null;
+  readonly type: ImageContentType;
+}
+const EXTENSIONS: Readonly<Record<ImageSlot, readonly (readonly [string, ImageContentType])[]>> = {
+  backdrop: [
+    ['svg', 'image/svg+xml'],
+    ['png', 'image/png'],
+    ['jpg', 'image/jpeg'],
+    ['jpeg', 'image/jpeg'],
+    ['webp', 'image/webp'],
+  ],
+  icon: [
+    ['svg', 'image/svg+xml'],
+    ['png', 'image/png'],
+    ['webp', 'image/webp'],
+  ],
+};
+/** Every image file name a bundle may contain (`backdrop.png`, `backdrop-dark.png`, …), with what its bytes must be. */
+const IMAGE_FILES: ReadonlyMap<string, ImageFileSpec> = new Map(
+  IMAGE_SLOTS.flatMap((slot) =>
+    [null, ...IMAGE_MODES].flatMap((mode) =>
+      EXTENSIONS[slot].map(([extension, type]) => [`${imageFile(slot, mode)}.${extension}`, { slot, mode, type }] as const),
+    ),
+  ),
+);
+/** `theme.json` plus one image per slot and mode: a plain, a light and a dark backdrop and icon. */
+const MAX_ENTRIES = 1 + IMAGE_SLOTS.length * (1 + IMAGE_MODES.length);
 
 /**
- * Unpacks and checks a theme bundle: a `.zip` holding `theme.json`, plus optionally one backdrop
- * (`backdrop.svg|png|jpg|webp`) and one icon (`icon.svg|png|webp`). The archive is read in memory and
+ * Unpacks and checks a theme bundle: a `.zip` holding `theme.json`, plus optionally a backdrop
+ * (`backdrop.svg|png|jpg|webp`) and an icon (`icon.svg|png|webp`), each either plain or per mode
+ * (`backdrop-light.png`, `icon-dark.svg`, …). The archive is read in memory and
  * never extracted to disk. Images must match their extension (by their bytes), stay within the size
  * and pixel limits, and SVGs must have no active content (icon-resolver's checks). Never throws for
  * bad content; verify a downloaded bundle's signature and hash before calling this.
@@ -103,10 +121,11 @@ export function readThemeBundle(bytes: Uint8Array, options: ThemeBundleOptions =
     if (expected === undefined) {
       continue;
     }
-    if (images.some((image) => image.slot === expected.slot)) {
-      return fail('invalid-bundle', `A theme bundle can have only one ${quote(expected.slot)} image.`);
+    const file = imageFile(expected.slot, expected.mode);
+    if (images.some((image) => image.file === file)) {
+      return fail('invalid-bundle', `A theme bundle can have only one ${quote(file)} image.`);
     }
-    const checked = checkImage(entry.name, entry.bytes, expected.slot, expected.type, limits);
+    const checked = checkImage(entry.name, entry.bytes, expected, limits);
     if (typeof checked === 'string') {
       return fail('invalid-image', checked);
     }
@@ -119,8 +138,7 @@ export function readThemeBundle(bytes: Uint8Array, options: ThemeBundleOptions =
 function checkImage(
   file: string,
   bytes: Uint8Array,
-  slot: ImageSlot,
-  type: ImageContentType,
+  { slot, mode, type }: ImageFileSpec,
   limits: BundleLimits,
 ): CheckedImage | string {
   const detected = sniffImageType(bytes);
@@ -136,7 +154,7 @@ function checkImage(
     if (recheck !== null || prepared.bytes.length > limits.maxImageBytes) {
       return `${quote(file)} was refused: SVG contains active content (${escapeText((recheck ?? 'too large').slice(0, 120))}).`;
     }
-    return new CheckedImage(CHECKED_IMAGE_TOKEN, slot, type, prepared.bytes, prepared.cleaned);
+    return new CheckedImage(CHECKED_IMAGE_TOKEN, slot, mode, type, prepared.bytes, prepared.cleaned);
   }
   const size = pixelSize(bytes, type);
   if (size === undefined || size.width === 0 || size.height === 0) {
@@ -145,7 +163,7 @@ function checkImage(
   if (size.width > limits.maxImageSide || size.height > limits.maxImageSide) {
     return `${quote(file)} is ${size.width}x${size.height} pixels; the limit is ${limits.maxImageSide} on each side.`;
   }
-  return new CheckedImage(CHECKED_IMAGE_TOKEN, slot, type, bytes, []);
+  return new CheckedImage(CHECKED_IMAGE_TOKEN, slot, mode, type, bytes, []);
 }
 
 function describe(type: ImageContentType): string {

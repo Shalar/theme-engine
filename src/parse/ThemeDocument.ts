@@ -65,24 +65,21 @@ export class ThemeDocument {
     return new ThemeDocument([...this.layers, ...child.layers]);
   }
 
-  /** Modifiers across all layers. A later layer's default wins; contexts are merged in first-seen order. */
+  /**
+   * Modifiers across all layers. The last layer that declares a modifier defines its contexts and
+   * default, so a theme that extends another and declares only a `dark` mode is dark-only: the base's
+   * other contexts are dropped, while the base's tokens for `dark` still apply. A theme that doesn't
+   * declare the modifier keeps the base's.
+   */
   public modifiers(): readonly ThemeModifier[] {
-    const byName = new Map<string, { contexts: string[]; defaultContext: string }>();
+    const byName = new Map<string, ModifierLayer>();
     for (const layer of this.layers) {
-      if (layer.kind !== 'modifier') {
-        continue;
+      if (layer.kind === 'modifier') {
+        byName.set(layer.name, layer); // Keeps the first-seen position.
       }
-      const entry = byName.get(layer.name) ?? { contexts: [], defaultContext: layer.defaultContext };
-      for (const context of layer.contexts.keys()) {
-        if (!entry.contexts.includes(context)) {
-          entry.contexts.push(context);
-        }
-      }
-      entry.defaultContext = layer.defaultContext;
-      byName.set(layer.name, entry);
     }
-    return [...byName].map(([name, entry]) =>
-      Object.freeze({ name, contexts: Object.freeze([...entry.contexts]), defaultContext: entry.defaultContext }),
+    return [...byName.values()].map((layer) =>
+      Object.freeze({ name: layer.name, contexts: Object.freeze([...layer.contexts.keys()]), defaultContext: layer.defaultContext }),
     );
   }
 
