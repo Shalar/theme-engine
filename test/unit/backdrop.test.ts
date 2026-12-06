@@ -284,10 +284,12 @@ describe('contract checks for the new kinds', () => {
     expect(() => defineContract(specs, { backdrop: { image: 'img', layout: 'lay', tileSize: 'size' } })).not.toThrow();
   });
 
-  test('contrast pairs accept gradient backgrounds, and "under" only with them', () => {
+  test('contrast pairs accept gradient backgrounds, and "under" names color tokens only', () => {
     const specs = { fg: color, bg: color, g: token.gradient({ shape: 's', angle: 'a' }), s: token.id(['linear']), a: token.angle() };
     expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'g', under: 'bg' }] })).not.toThrow();
-    expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'bg', under: 'bg' }] })).toThrow(ThemeConfigError);
+    expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'bg', under: ['bg', 'fg'] }] })).not.toThrow();
+    expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'bg', under: 'g' }] })).toThrow(ThemeConfigError);
+    expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'bg', under: ['bg', 'bg'] }] })).toThrow(ThemeConfigError);
   });
 
   test('image tokens need a known slot', () => {

@@ -63,8 +63,8 @@ export function createFallbackTheme<TTokens extends TokenContract>(
     if (!roles.has(pair.foreground)) {
       roles.set(pair.foreground, 'foreground');
     }
-    for (const background of [pair.background, pair.under]) {
-      if (background !== undefined && !roles.has(background)) {
+    for (const background of [pair.background, ...pair.under]) {
+      if (!roles.has(background)) {
         roles.set(background, 'background');
       }
     }

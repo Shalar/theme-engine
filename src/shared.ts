@@ -7,6 +7,7 @@ export type {
   ContractTokens,
   ContrastPair,
   ResolvedBackdrop,
+  ResolvedPair,
   TokenSpecMap,
   TokensOf,
 } from './contract/ThemeContract.js';
@@ -35,7 +36,7 @@ export type {
   TypographySpec,
 } from './contract/tokenTypes.js';
 export type { ContrastWarning, Diagnostic, DiagnosticCode, DiagnosticSeverity } from './diagnostics.js';
-export { contrastRatio } from './contrast/wcag.js';
+export { averageColor, compositeColor, contrastRatio } from './contrast/wcag.js';
 export { ThemeConfigError, ThemeEngineError, ThemeEngineInternalError, UnknownTokenError } from './errors/errors.js';
 export { Theme } from './engine/Theme.js';
 export type { CssOutputOptions, ThemeInput, ThemeModifier, ThemeSnapshot, ThemeVariant } from './engine/Theme.js';

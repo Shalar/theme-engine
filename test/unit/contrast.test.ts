@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import ocean from '../fixtures/ocean.json' with { type: 'json' };
-import { ColorValue, contrastRatio, defineContract, ThemeEngine, token } from '../../src/index.js';
+import { averageColor, ColorValue, compositeColor, contrastRatio, defineContract, ThemeEngine, token } from '../../src/index.js';
 import { createEngine, MemoryLogger } from '../helpers/contract.js';
 import { merged, srgb, sunsetTheme } from '../helpers/themes.js';
 
@@ -69,5 +69,55 @@ describe('contrast warnings', () => {
     // Other color spaces convert through sRGB.
     expect(contrastRatio(new ColorValue('hsl', [0, 0, 0]), new ColorValue('oklch', [1, 0, 0]))).toBeCloseTo(21, 1);
     expect(contrastRatio(new ColorValue('display-p3', [1, 1, 1]), black)).toBeCloseTo(21, 1);
+  });
+});
+
+describe('translucent backgrounds', () => {
+  // A highlight drawn on a card and on the page: light text, a pink tint, two dark surfaces.
+  const contract = defineContract(
+    { 'color.text': token.color(), 'color.highlight': token.color(), 'color.card': token.color(), 'color.page': token.color() },
+    { contrastPairs: [{ foreground: 'color.text', background: 'color.highlight', under: ['color.card', 'color.page'] }] },
+  );
+  const theme = (highlightAlpha: number, page = srgb(0.12, 0.11, 0.23)): Record<string, unknown> => ({
+    color: {
+      $type: 'color',
+      text: { $value: srgb(0.9, 0.9, 0.9) },
+      highlight: { $value: srgb(1, 0.2, 0.33, highlightAlpha) },
+      card: { $value: srgb(0.14, 0.12, 0.25) },
+      page: { $value: page },
+    },
+  });
+
+  test('a translucent background is composited over each "under" color, so a tint reads where the solid color does not', async () => {
+    const engine = new ThemeEngine({ contract, logger: new MemoryLogger(), contrast: 'reject' });
+    expect((await engine.load('tint', theme(0.28))).ok).toBe(true);
+    const solid = await engine.load('solid', theme(1));
+    expect(solid.ok).toBe(false);
+    expect(solid.ok ? [] : solid.errors).toEqual([expect.objectContaining({ code: 'low-contrast', foreground: 'color.text', background: 'color.highlight' })]);
+  });
+
+  test('the warning names the "under" color it was lowest over', async () => {
+    // Over a white page the half-transparent highlight is too pale for light text; over the dark card it reads.
+    const result = await new ThemeEngine({ contract, logger: new MemoryLogger() }).load('bright', theme(0.5, srgb(1, 1, 1)));
+    expect(result.warnings).toEqual([expect.objectContaining({ under: 'color.page' })]);
+    expect(result.warnings[0]?.message).toContain('over color.page');
+  });
+
+  test('without "under", a background keeps being treated as opaque, as before', async () => {
+    const plain = defineContract(
+      { 'color.text': token.color(), 'color.highlight': token.color(), 'color.card': token.color(), 'color.page': token.color() },
+      { contrastPairs: [{ foreground: 'color.text', background: 'color.highlight' }] },
+    );
+    const result = await new ThemeEngine({ contract: plain, logger: new MemoryLogger() }).load('tint', theme(0.28));
+    expect(result.warnings).toHaveLength(1);
+  });
+
+  test('compositeColor and averageColor are the same arithmetic apps can use for their own checks', () => {
+    const tint = new ColorValue('srgb', [1, 0, 0], 0.25);
+    const [r, g, b] = compositeColor(tint, new ColorValue('srgb', [0, 0, 1])).toSrgb();
+    expect([r, g, b].map((channel) => Math.round(channel * 1000) / 1000)).toEqual([0.25, 0, 0.75]);
+    const mean = averageColor([new ColorValue('srgb', [0, 0, 0]), new ColorValue('srgb', [1, 0.5, 0])]).toSrgb();
+    expect(mean.map((channel) => Math.round(channel * 1000) / 1000)).toEqual([0.5, 0.25, 0]);
+    expect(() => averageColor([])).toThrow(TypeError);
   });
 });

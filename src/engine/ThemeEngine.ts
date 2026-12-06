@@ -1,6 +1,6 @@
 import { CheckedImage, type ImageContentType } from '../bundle/CheckedImage.js';
 import type { TokenContract, TokenValue } from '../contract/tokenTypes.js';
-import { contrastRatio } from '../contrast/wcag.js';
+import { compositeColor, contrastRatio } from '../contrast/wcag.js';
 import { DiagnosticBag, escapeText, quote, type ContrastWarning, type Diagnostic } from '../diagnostics.js';
 import { ThemeEngineInternalError } from '../errors/errors.js';
 import { TerrazzoAdapter } from '../parse/TerrazzoAdapter.js';
@@ -387,15 +387,13 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
       for (const pair of this.contract.contrastPairs) {
         const foreground = resolved?.get(pair.foreground) as ColorValue;
         const background = resolved?.get(pair.background);
-        const under = pair.under === undefined ? undefined : (resolved?.get(pair.under) as ColorValue);
-        const { ratio, stop } = background instanceof GradientValue
-          ? lowestStopContrast(foreground, background, under)
-          : { ratio: contrastRatio(foreground, background as ColorValue), stop: undefined };
+        const unders = pair.under.map((path) => resolved?.get(path) as ColorValue);
+        const { ratio, stop, under } = lowestContrast(foreground, background as ColorValue | GradientValue, unders, pair.under);
         if (ratio + 1e-9 >= pair.minRatio) {
           continue;
         }
         const rounded = Math.floor(ratio * 100) / 100;
-        const where = stop === undefined ? '' : ` (at gradient stop ${stop + 1})`;
+        const where = `${stop === undefined ? '' : ` (at gradient stop ${stop + 1})`}${under === undefined ? '' : ` over ${under}`}`;
         findings.push(
           Object.freeze({
             code: 'low-contrast',
@@ -408,6 +406,7 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
             ratio: rounded,
             minRatio: pair.minRatio,
             ...(stop === undefined ? {} : { stop }),
+            ...(under === undefined ? {} : { under }),
             message: `${pair.foreground} on ${pair.background}${where} has a contrast ratio of ${rounded.toFixed(2)}:1 in variant "${variant.id}"; the minimum is ${pair.minRatio}:1.`,
           }),
         );
@@ -417,31 +416,31 @@ export class ThemeEngine<TTokens extends TokenContract> extends ThemeRegistry<TT
   }
 }
 
-/** The lowest contrast of `foreground` against any stop; translucent stops are composited over `under`. */
-function lowestStopContrast(
+/**
+ * The lowest contrast of `foreground` against the background (each stop of a gradient), composited over each of
+ * `unders` when there are any. Returns where it was lowest: the stop, and the `under` path.
+ */
+function lowestContrast(
   foreground: ColorValue,
-  gradient: GradientValue,
-  under: ColorValue | undefined,
-): { readonly ratio: number; readonly stop: number } {
-  let lowest = { ratio: Infinity, stop: 0 };
-  gradient.stops.forEach((stop, index) => {
-    const ratio = contrastRatio(foreground, under === undefined ? stop.color : composite(stop.color, under));
-    if (ratio < lowest.ratio) {
-      lowest = { ratio, stop: index };
+  background: ColorValue | GradientValue,
+  unders: readonly ColorValue[],
+  underPaths: readonly string[],
+): { readonly ratio: number; readonly stop: number | undefined; readonly under: string | undefined } {
+  const layers = background instanceof GradientValue ? background.stops.map((stop, index) => ({ color: stop.color, stop: index as number | undefined })) : [{ color: background, stop: undefined }];
+  let lowest: { ratio: number; stop: number | undefined; under: string | undefined } = { ratio: Infinity, stop: undefined, under: undefined };
+  for (const layer of layers) {
+    const candidates = unders.length === 0
+      ? [{ color: layer.color, under: undefined }]
+      : unders.map((under, index) => ({ color: layer.color.alpha >= 1 ? layer.color : compositeColor(layer.color, under), under: underPaths[index] }));
+    for (const candidate of candidates) {
+      const ratio = contrastRatio(foreground, candidate.color);
+      if (ratio < lowest.ratio) {
+        // Name the under only when it made a difference (a translucent background).
+        lowest = { ratio, stop: layer.stop, under: layer.color.alpha >= 1 ? undefined : candidate.under };
+      }
     }
-  });
-  return lowest;
-}
-
-/** `top` drawn over the opaque `bottom`, in sRGB. */
-function composite(top: ColorValue, bottom: ColorValue): ColorValue {
-  if (top.alpha >= 1) {
-    return top;
   }
-  const t = top.toSrgb();
-  const b = bottom.toSrgb();
-  const a = top.alpha;
-  return new ColorValue('srgb', [t[0] * a + b[0] * (1 - a), t[1] * a + b[1] * (1 - a), t[2] * a + b[2] * (1 - a)]);
+  return lowest;
 }
 
 /** Saved-icon names of the images a theme uses: only those `owner` owns, or all of them when `owner` is undefined. */

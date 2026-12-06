@@ -26,10 +26,11 @@ export interface ContrastPair<TPath extends string = string, TBackgroundPath ext
   /** A color token, or a gradient token: then the foreground is checked against every stop. */
   readonly background: TPath | TBackgroundPath;
   /**
-   * For a gradient background: the color under the gradient. Translucent stops are composited over it
-   * before checking. Without it, stops are treated as opaque.
+   * What the background sits on: one color token, or several (a highlight shown on a card and on the page).
+   * A translucent background (or gradient stop) is composited over each before checking, and the lowest ratio
+   * counts. Without it, the background's alpha is ignored (it is treated as opaque).
    */
-  readonly under?: TPath;
+  readonly under?: TPath | readonly TPath[];
   /** Overrides the contract's `minContrast` for this pair. */
   readonly minRatio?: number;
 }
@@ -91,10 +92,11 @@ type GradientPathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'gradien
 type ImagePathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'image'>;
 type DimensionPathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'dimension'>;
 
-interface ResolvedPair {
+/** A contrast pair as the contract resolved it: `under` is always a list (empty for none). */
+export interface ResolvedPair {
   readonly foreground: string;
   readonly background: string;
-  readonly under: string | undefined;
+  readonly under: readonly string[];
   readonly minRatio: number;
 }
 
@@ -159,12 +161,17 @@ export class ThemeContract<TTokens extends TokenContract> {
         if (backgroundKind !== 'color' && backgroundKind !== 'gradient') {
           throw new ThemeConfigError(`Contrast pair background "${pair.background}" must be a declared color or gradient token.`);
         }
-        if (pair.under !== undefined && (backgroundKind !== 'gradient' || this.specs.get(pair.under)?.kind !== 'color')) {
-          throw new ThemeConfigError(`"under" for ${pair.foreground}/${pair.background} must be a color token, and the background a gradient.`);
+        const under: readonly string[] = pair.under === undefined ? [] : typeof pair.under === 'string' ? [pair.under] : [...pair.under];
+        if (under.length > 8 || new Set(under).size !== under.length) {
+          throw new ThemeConfigError(`"under" for ${pair.foreground}/${pair.background} must list at most 8 different tokens.`);
+        }
+        const notColor = under.find((path) => this.specs.get(path)?.kind !== 'color');
+        if (notColor !== undefined) {
+          throw new ThemeConfigError(`"under" for ${pair.foreground}/${pair.background} must name color tokens; "${notColor}" is not one.`);
         }
         const minRatio = pair.minRatio ?? minContrast;
         ThemeContract.assertRatio(`minRatio for ${pair.foreground}/${pair.background}`, minRatio);
-        return Object.freeze({ foreground: pair.foreground, background: pair.background, under: pair.under, minRatio });
+        return Object.freeze({ foreground: pair.foreground, background: pair.background, under: Object.freeze(under), minRatio });
       }),
     );
     this.colorScheme = options.colorScheme;

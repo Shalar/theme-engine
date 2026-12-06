@@ -65,6 +65,8 @@ export interface ContrastWarning extends Diagnostic {
   readonly minRatio: number;
   /** For a gradient background: the (zero-based) index of the stop with the lowest contrast. */
   readonly stop?: number;
+  /** For a translucent background with several `under` colors: the one it was lowest over. */
+  readonly under?: string;
 }
 
 export interface DiagnosticInit {
