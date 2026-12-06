@@ -8,6 +8,8 @@ import { ColorValue } from '../values/ColorValue.js';
 import { DimensionValue } from '../values/DimensionValue.js';
 import { GradientValue } from '../values/GradientValue.js';
 import { NO_IMAGE } from '../values/ImageValue.js';
+import { NumberValue } from '../values/NumberValue.js';
+import { CENTER } from '../values/PositionValue.js';
 import { ShadowValue } from '../values/ShadowValue.js';
 import { TypographyValue } from '../values/TypographyValue.js';
 
@@ -34,6 +36,10 @@ function neutralValue(path: string, spec: TokenSpec, roles: ReadonlyMap<string, 
       ]);
     case 'image':
       return NO_IMAGE;
+    case 'number':
+      return new NumberValue(spec.min);
+    case 'position':
+      return CENTER;
     case 'dimension':
       return ZERO;
     case 'shadow':

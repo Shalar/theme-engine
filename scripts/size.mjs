@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 
 const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
 const entries = [
-  { label: 'runtime (snapshots, no parser)', file: 'runtime.js', external: [], budget: 12.5 * 1024 },
+  { label: 'runtime (snapshots, no parser)', file: 'runtime.js', external: [], budget: 13.5 * 1024 },
   { label: 'engine + @terrazzo/parser', file: 'index.js', external: [], budget: 75 * 1024 },
   { label: 'engine only (parser external)', file: 'index.js', external: ['@terrazzo/parser'], budget: Infinity },
 ];

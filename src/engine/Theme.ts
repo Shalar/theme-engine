@@ -1,6 +1,6 @@
 import type { ThemeContract } from '../contract/ThemeContract.js';
-import type { CssTokenPath, ResolvedTokens, TokenContract, TokenPath, TokenValue } from '../contract/tokenTypes.js';
-import { assertSelector, cssVariableName, declarationsFor, writeRule, type ImageUrlBuilder } from '../css/CssWriter.js';
+import type { CssTokenPath, ResolvedTokens, TokenContract, TokenPath, TokenSpec, TokenValue } from '../contract/tokenTypes.js';
+import { assertSelector, cssVariableName, declarationsFor, narrowBackdropDeclarations, writeRule, type ImageUrlBuilder } from '../css/CssWriter.js';
 import { UnknownTokenError } from '../errors/errors.js';
 import type { ThemeDocument } from '../parse/ThemeDocument.js';
 
@@ -193,15 +193,21 @@ export class Theme<TTokens extends TokenContract> {
   private rule(selector: string, variant: ThemeVariant): string {
     const values = this.valuesOf(variant);
     const contract = this.#init.contract;
-    const declarations = declarationsFor(values, {
+    const context = {
       prefix: this.#init.cssPrefix,
-      specOf: (path) => contract.specOf(path),
+      specOf: (path: string): TokenSpec | undefined => contract.specOf(path),
       imageUrl: this.#init.imageUrl,
       backdrop: contract.backdrop,
-    });
+    };
+    const declarations = declarationsFor(values, context);
     const schemePath = this.#init.contract.colorScheme;
     const scheme = schemePath === undefined ? undefined : values.get(schemePath);
-    return writeRule(selector, typeof scheme === 'string' ? [['color-scheme', scheme], ...declarations] : declarations);
+    const rule = writeRule(selector, typeof scheme === 'string' ? [['color-scheme', scheme], ...declarations] : declarations);
+    // A narrow backdrop replaces the backdrop on narrow screens, in a media query after the variant's rule.
+    const narrow = narrowBackdropDeclarations(values, context);
+    return narrow === undefined || contract.backdrop === undefined
+      ? rule
+      : `${rule}@media (max-width: ${String(contract.backdrop.narrowWidth)}px) {\n${writeRule(selector, narrow)}}\n`;
   }
 
   private valuesOf(variant: ThemeVariant): ReadonlyMap<string, TokenValue> {

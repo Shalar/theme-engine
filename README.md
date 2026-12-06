@@ -49,6 +49,25 @@ export const contract = defineContract(
 export const themes = new ThemeEngine({ contract, defaultTheme: 'default' });
 ```
 
+Token kinds: `color`, `dimension`, `shadow`, `border`, `typography` (opt-in), `angle`, `gradient` and `image` (see [Backdrops](#7-backdrops-icons-and-gradients)), plus:
+
+- **`token.id(ids)`**: one of the app's choices, such as a logo. Themes set the ID; the app maps it to its own asset. IDs have no CSS form unless declared `token.id(ids, { css: true })`, which also writes `--path: <id>` for CSS that can use it.
+- **`token.number({ min, max })`**: a plain number in a range, such as an opacity (`$type: "number"`). CSS is a unitless number (`--card-opacity: 0.85`).
+- **`token.position()`**: a point in a box as `"x% y%"` (each 0 to 100), such as a backdrop's focal point (`$type: "string"`, value `"70% 30%"`).
+
+#### Contrast over translucent colours
+
+A contrast pair's background can be translucent, like a 28% highlight. Say what it sits on with `under`, one colour or several, and the engine composites the background over each before measuring; the lowest ratio counts, and a warning names the `under` it was lowest over:
+
+```ts
+contrastPairs: [
+  // Selected tabs: text on a tinted highlight, which appears on cards and on the page.
+  { foreground: 'color.text', background: 'color.highlight', under: ['color.surface', 'color.background'] },
+],
+```
+
+Without `under`, a background's alpha is ignored (it is treated as opaque). For checks of your own, such as text on glass laid over a backdrop, the same arithmetic is exported: `compositeColor(top, bottom)` lays one colour over another as browsers do, `averageColor(colors)` is roughly what a wide blur leaves, and `contrastRatio(foreground, background)` is the WCAG ratio.
+
 ### 2. Load themes
 
 ```ts
@@ -151,6 +170,8 @@ export const contract = defineContract(
     'backdrop.image': token.image('backdrop'), // "backdrop", "backdrop-light", "backdrop-dark" or "none"
     'backdrop.layout': token.id(['tile', 'cover', 'contain']),
     'backdrop.tile-size': token.dimension(), // tile width; 0 = the image's own size
+    'backdrop.focus': token.position(), // the part of the image kept in view, e.g. "70% 30%"
+    'backdrop.narrow': token.image('backdrop-narrow'), // optional: a backdrop for phones, or "none"
     'brand.icon': token.image('icon'),
   },
   {
@@ -159,7 +180,15 @@ export const contract = defineContract(
       // Checked against every stop; translucent stops are composited over `under` first.
       { foreground: 'color.text', background: 'backdrop.gradient', under: 'color.surface' },
     ],
-    backdrop: { image: 'backdrop.image', layout: 'backdrop.layout', tileSize: 'backdrop.tile-size', gradient: 'backdrop.gradient' },
+    backdrop: {
+      image: 'backdrop.image',
+      layout: 'backdrop.layout',
+      tileSize: 'backdrop.tile-size',
+      gradient: 'backdrop.gradient',
+      focus: 'backdrop.focus',
+      narrowImage: 'backdrop.narrow',
+      narrowWidth: 640, // the default: screens up to 640 CSS pixels wide get the narrow backdrop
+    },
   },
 );
 
@@ -170,6 +199,9 @@ export const themes = new ThemeEngine({ contract, imageUrl: (name) => `/api/icon
 - **Gradients** are DTCG 2025.10 `gradient` tokens: 2 to 16 `{ color, position }` stops, positions 0 to 1 in order. Stops can be aliases (`"{color.surface}"`), so each mode gets its own gradient. DTCG has no gradient shape or angle, so they are the sibling ID and angle tokens the contract links (`$type: "string"` and `$type: "number"` in the theme). Each can differ per mode.
 - **Images** are `$type: "string"` tokens whose value is the slot (`"backdrop"` or `"icon"`), the slot for one mode (`"backdrop-light"`, `"backdrop-dark"`, `"icon-light"`, `"icon-dark"`) or `"none"`. The image itself comes from the theme bundle and is stored by the app as `theme-<theme name>-<slot>[-<mode>]`, e.g. `theme-ocean-backdrop` or `theme-ocean-backdrop-dark`. Use the plain slot for an image shared by every mode (or a single-mode theme), and the per-mode names where light and dark differ, for example `"backdrop"` in the base set and `"backdrop-dark"` in the `dark` context. The suffix is only part of the file name; it isn't tied to a modifier. A child theme that doesn't set an image inherits its base's (`theme-<base>-backdrop`). Only themes with lowercase names (letters, digits and `-`) can have images, so the names are always valid icon names.
 - **Layout:** `tile` repeats the image (at `tileSize` wide, or its own size); `cover` fills the screen and crops; `contain` fits inside it. Like any token, it can differ between dark and light modes.
+- **Focus:** with `focus`, `cover` crops around that point instead of the centre, so a subject off to one side stays on screen when a phone shows only a narrow strip of the picture (`contain` places the image there). Without it, the image is centred.
+- **Narrow backdrops:** with `narrowImage`, a theme can supply a second picture for narrow screens (`"backdrop-narrow"`, or `"backdrop-narrow-light"`/`"-dark"` per mode), for art whose composition needs to change on a phone rather than just be cropped. `toCss` writes the backdrop properties again inside `@media (max-width: <narrowWidth>px)` with that image, keeping the layout, focus and gradient. A theme sets it to `"none"` to keep its backdrop on phones.
+- **Self-adapting SVGs:** an SVG backdrop can also adapt itself: a `<style>` with a media query such as `@media (max-aspect-ratio: 4/5)` can switch between views of the same artwork (`<use href="#art">` inside nested `<svg>` elements with their own `viewBox`). Inside a CSS background, media queries see the image's own box. That passes the SVG checks (it's plain CSS with only internal references) and needs no narrow image.
 - **Contrast** can't be judged against a picture. Prefer transparent SVGs, which sit over the theme's background colour in either mode; keep full wallpapers (PNG, JPEG, WebP) subtle.
 
 `toCss` writes the tokens (`--backdrop-gradient: linear-gradient(135deg, …)`, `--brand-icon: url("/api/icons/custom/theme-ocean-icon")`) and, with the `backdrop` option, four layered properties to use together. The image is on top and the gradient is under it:
@@ -189,7 +221,7 @@ Without `imageUrl`, images are left out of the CSS (as ID tokens are). The engin
 
 ## Theme bundles (backdrops and icons)
 
-A theme bundle is a `.zip` holding `theme.json` and, optionally, backdrops (`backdrop.svg`, `.png`, `.jpg` or `.webp`) and icons (`icon.svg`, `.png` or `.webp`), each plain or per mode (`backdrop-light.png`, `backdrop-dark.webp`, `icon-dark.svg`, …), all at the top level. Each name has at most one file, so a bundle holds up to six images. Every image in the bundle must be used by the theme. Nothing else is allowed: no folders, no other files (so not the `__MACOSX` folder macOS adds; create bundles with `zip -X` or a theme builder).
+A theme bundle is a `.zip` holding `theme.json` and, optionally, backdrops (`backdrop.svg`, `.png`, `.jpg` or `.webp`), icons (`icon.svg`, `.png` or `.webp`) and narrow backdrops (`backdrop-narrow.svg`, `.png`, `.jpg` or `.webp`), each plain or per mode (`backdrop-light.png`, `backdrop-dark.webp`, `icon-dark.svg`, `backdrop-narrow-dark.png`, …), all at the top level. Each name has at most one file, so a bundle holds up to nine images. Every image in the bundle must be used by the theme. Nothing else is allowed: no folders, no other files (so not the `__MACOSX` folder macOS adds; create bundles with `zip -X` or a theme builder).
 
 ```ts
 import { readThemeBundle } from '@diademwom/theme-engine/bundle';
@@ -232,7 +264,7 @@ Every image the theme uses must be in the bundle (`missing-image`), and every im
 | Mislabelled files | The type is detected from the bytes and must match the extension. |
 | Active SVG content | icon-resolver's `prepareSvg` removes known harmless export leftovers, then the strict check runs again. Scripts, event handlers, external references, `@import` and `foreignObject` are refused. |
 
-Limits (change them with `readThemeBundle(bytes, { limits })`): the archive up to 6 MiB, `theme.json` up to 256 KiB, each image up to 1 MiB, and 8192 px per side. `theme.json` then goes through every check `load` applies to any theme.
+Limits (change them with `readThemeBundle(bytes, { limits })`): the archive up to 10 MiB, `theme.json` up to 256 KiB, each image up to 1 MiB, and 8192 px per side. `theme.json` then goes through every check `load` applies to any theme.
 
 ## Theme format
 

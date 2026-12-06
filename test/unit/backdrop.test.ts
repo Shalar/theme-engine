@@ -288,7 +288,7 @@ describe('contract checks for the new kinds', () => {
     const specs = { fg: color, bg: color, g: token.gradient({ shape: 's', angle: 'a' }), s: token.id(['linear']), a: token.angle() };
     expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'g', under: 'bg' }] })).not.toThrow();
     expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'bg', under: ['bg', 'fg'] }] })).not.toThrow();
-    expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'bg', under: 'g' }] })).toThrow(ThemeConfigError);
+    expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'bg', under: 'g' as never }] })).toThrow(ThemeConfigError);
     expect(() => defineContract(specs, { contrastPairs: [{ foreground: 'fg', background: 'bg', under: ['bg', 'bg'] }] })).toThrow(ThemeConfigError);
   });
 

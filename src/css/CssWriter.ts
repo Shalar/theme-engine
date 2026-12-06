@@ -5,6 +5,7 @@ import { AngleValue } from '../values/AngleValue.js';
 import { DimensionValue } from '../values/DimensionValue.js';
 import { GradientValue } from '../values/GradientValue.js';
 import { ImageValue } from '../values/ImageValue.js';
+import { PositionValue } from '../values/PositionValue.js';
 import { TypographyValue } from '../values/TypographyValue.js';
 
 /** Builds the URL an app serves a theme image from, e.g. `name => \`/api/icons/custom/${name}\``. */
@@ -60,7 +61,9 @@ export function imageCssUrl(imageUrl: ImageUrlBuilder, name: string): string {
 /** CSS for one token, or `undefined` when it has none (IDs, and images without `imageUrl`). */
 function cssValueOf(value: TokenValue, values: ReadonlyMap<string, TokenValue>, context: CssContext, path: string): string | undefined {
   if (typeof value === 'string') {
-    return undefined;
+    // An ID is written only when its token asks (`css: true`); IDs are letters, digits, "_" and "-", inert in CSS.
+    const spec = context.specOf(path);
+    return spec?.kind === 'id' && spec.css === true ? value : undefined;
   }
   if (value instanceof ImageValue) {
     if (context.imageUrl === undefined) {
@@ -106,20 +109,25 @@ interface BackdropLayer {
   readonly position: string;
 }
 
-/** `--backdrop-layers` (image on top of gradient) and matching per-layer repeat, size and position lists. */
+/**
+ * `--backdrop-layers` (image on top of gradient) and matching per-layer repeat, size and position lists. `imagePath`
+ * is the image token drawn: the backdrop, or (for narrow screens) the narrow backdrop.
+ */
 function backdropDeclarations(
   values: ReadonlyMap<string, TokenValue>,
   context: CssContext,
   backdrop: ResolvedBackdrop,
+  imagePath: string | undefined = backdrop.image,
 ): readonly (readonly [string, string])[] {
   const layers: BackdropLayer[] = [];
-  const image = backdrop.image === undefined ? undefined : values.get(backdrop.image);
+  const image = imagePath === undefined ? undefined : values.get(imagePath);
   if (image instanceof ImageValue && image.name !== null && context.imageUrl !== undefined) {
     const layout = backdrop.layout === undefined ? undefined : values.get(backdrop.layout);
     const tile = backdrop.tileSize === undefined ? undefined : values.get(backdrop.tileSize);
+    const focus = backdrop.focus === undefined ? undefined : values.get(backdrop.focus);
     const url = imageCssUrl(context.imageUrl, image.name);
     if (layout === 'cover' || layout === 'contain') {
-      layers.push({ image: url, repeat: 'no-repeat', size: layout, position: 'center' });
+      layers.push({ image: url, repeat: 'no-repeat', size: layout, position: focus instanceof PositionValue ? focus.toCss() : 'center' });
     } else {
       const size = tile instanceof DimensionValue && tile.value > 0 ? tile.toCss() : 'auto';
       layers.push({ image: url, repeat: 'repeat', size, position: '0 0' });
@@ -140,6 +148,19 @@ function backdropDeclarations(
     [name('backdrop-size'), list((layer) => layer.size, 'auto')],
     [name('backdrop-position'), list((layer) => layer.position, '0 0')],
   ];
+}
+
+/**
+ * The backdrop declarations for narrow screens, when the variant has a narrow backdrop: the same properties with
+ * the narrow image in place of the backdrop. `undefined` when there's none (or no `imageUrl`).
+ */
+export function narrowBackdropDeclarations(values: ReadonlyMap<string, TokenValue>, context: CssContext): readonly (readonly [string, string])[] | undefined {
+  const backdrop = context.backdrop;
+  const narrow = backdrop?.narrowImage === undefined ? undefined : values.get(backdrop.narrowImage);
+  if (backdrop === undefined || !(narrow instanceof ImageValue) || narrow.name === null || context.imageUrl === undefined) {
+    return undefined;
+  }
+  return backdropDeclarations(values, context, backdrop, backdrop.narrowImage);
 }
 
 export function writeRule(selector: string, declarations: readonly (readonly [string, string])[]): string {

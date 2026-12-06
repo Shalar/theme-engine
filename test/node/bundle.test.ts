@@ -154,10 +154,10 @@ describe('readThemeBundle', () => {
     });
 
     test('oversized archives, too many entries and broken structure are refused', () => {
-      expectRefused(new Uint8Array(6 * MIB + 1), /larger than/);
+      expectRefused(new Uint8Array(10 * MIB + 1), /larger than/);
       expectRefused(new TextEncoder().encode('not a zip at all'), /Not a ZIP archive/);
       expectRefused(writeZip([{ name: 'theme.json', data: THEME }], { prefix: new TextEncoder().encode('MZ-prefix') }), /hidden data/);
-      expectRefused(writeZip([{ name: 'theme.json', data: THEME }], { entryCount: 8 }), /between 1 and 7 files|damaged/);
+      expectRefused(writeZip([{ name: 'theme.json', data: THEME }], { entryCount: 11 }), /between 1 and 10 files|damaged/);
       expectRefused([{ name: 'backdrop.svg', data: SVG }], /must contain "theme.json"/);
       expectRefused([{ name: 'theme.json', data: new Uint8Array([0x7b, 0xff, 0x7d]) }], /not valid UTF-8/);
       const truncated = writeZip([{ name: 'theme.json', data: THEME }]).subarray(0, 80);

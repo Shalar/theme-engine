@@ -1,4 +1,5 @@
-export const IMAGE_SLOTS = ['backdrop', 'icon'] as const;
+/** `backdrop-narrow` is an optional second backdrop for narrow screens (phones), used below the contract's `narrowWidth`. */
+export const IMAGE_SLOTS = ['backdrop', 'icon', 'backdrop-narrow'] as const;
 export type ImageSlot = (typeof IMAGE_SLOTS)[number];
 
 /** Modes an image can be made for. A theme with one image for every mode uses the plain slot name. */

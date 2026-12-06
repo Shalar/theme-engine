@@ -5,6 +5,8 @@ import { COLOR_SPACES, ColorValue, type ColorComponent, type ColorSpace } from '
 import { DIMENSION_UNITS, DimensionValue, type DimensionUnit } from './DimensionValue.js';
 import { GradientValue, type GradientStop } from './GradientValue.js';
 import { IMAGE_MODES, IMAGE_OWNER_PATTERN, imageFile, ImageValue, NO_IMAGE, type ImageSlot } from './ImageValue.js';
+import { NumberValue } from './NumberValue.js';
+import { POSITION_PATTERN, PositionValue } from './PositionValue.js';
 import { ShadowValue, type ShadowLayer } from './ShadowValue.js';
 import { FONT_FAMILY_PATTERN, TypographyValue } from './TypographyValue.js';
 
@@ -171,6 +173,20 @@ export function toId(value: unknown, ids: readonly string[]): string {
   return value;
 }
 
+export function toNumber(value: unknown, min: number, max: number): NumberValue {
+  return new NumberValue(finite(value, 'a number', [min, max]));
+}
+
+export function toPosition(value: unknown): PositionValue {
+  const match = typeof value === 'string' ? POSITION_PATTERN.exec(value) : null;
+  const x = match === null ? NaN : Number(match[1]);
+  const y = match === null ? NaN : Number(match[2]);
+  if (!(x <= 100 && y <= 100)) {
+    throw new ValueError('Expected a position like "50% 50%": percent from the left, then from the top, each 0 to 100.');
+  }
+  return new PositionValue(x, y);
+}
+
 export function toAngle(value: unknown): AngleValue {
   return new AngleValue(finite(value, 'an angle', [0, 360]));
 }
@@ -252,5 +268,9 @@ export function convertValue(spec: TokenSpec, value: unknown, owner?: string): T
       return toGradient(value);
     case 'image':
       return toImage(value, spec.slot, owner);
+    case 'number':
+      return toNumber(value, spec.min, spec.max);
+    case 'position':
+      return toPosition(value);
   }
 }

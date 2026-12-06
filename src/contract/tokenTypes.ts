@@ -4,6 +4,8 @@ import type { ColorValue } from '../values/ColorValue.js';
 import type { DimensionValue } from '../values/DimensionValue.js';
 import type { GradientValue } from '../values/GradientValue.js';
 import type { ImageSlot, ImageValue } from '../values/ImageValue.js';
+import type { NumberValue } from '../values/NumberValue.js';
+import type { PositionValue } from '../values/PositionValue.js';
 import type { ShadowValue } from '../values/ShadowValue.js';
 import type { TypographyValue } from '../values/TypographyValue.js';
 
@@ -22,10 +24,24 @@ export interface BorderSpec {
 export interface TypographySpec {
   readonly kind: 'typography';
 }
-/** A choice from a list the app declares, such as a logo. Themes supply the ID; the app maps it to its own asset. */
+/**
+ * A choice from a list the app declares, such as a logo. Themes supply the ID; the app maps it to its own asset.
+ * With `css`, `toCss` also writes the ID as a custom property (`--card-glass: frosted`), for CSS that can use it.
+ */
 export interface IdSpec<TId extends string = string> {
   readonly kind: 'id';
   readonly ids: readonly TId[];
+  readonly css?: boolean;
+}
+/** A plain number from `min` to `max`, such as an opacity (DTCG `number`; CSS is unitless). */
+export interface NumberSpec {
+  readonly kind: 'number';
+  readonly min: number;
+  readonly max: number;
+}
+/** A position within a box, `"x% y%"` (DTCG `string`), such as a backdrop's focal point. */
+export interface PositionSpec {
+  readonly kind: 'position';
 }
 
 /** An angle in degrees, from 0 to 360 (DTCG `number`). */
@@ -49,7 +65,7 @@ export interface ImageSpec<TSlot extends ImageSlot = ImageSlot> {
   readonly slot: TSlot;
 }
 
-export type TokenSpec = ColorSpec | DimensionSpec | ShadowSpec | BorderSpec | TypographySpec | IdSpec | AngleSpec | GradientSpec | ImageSpec;
+export type TokenSpec = ColorSpec | DimensionSpec | ShadowSpec | BorderSpec | TypographySpec | IdSpec | AngleSpec | GradientSpec | ImageSpec | NumberSpec | PositionSpec;
 export type TokenKind = TokenSpec['kind'];
 
 /** Runtime value of a token of the given spec. */
@@ -71,7 +87,11 @@ export type SpecValue<TSpec extends TokenSpec> = TSpec extends ColorSpec
                 ? GradientValue
                 : TSpec extends ImageSpec
                   ? ImageValue
-                  : never;
+                  : TSpec extends NumberSpec
+                    ? NumberValue
+                    : TSpec extends PositionSpec
+                      ? PositionValue
+                      : never;
 
 export type TokenValue =
   | ColorValue
@@ -82,6 +102,8 @@ export type TokenValue =
   | AngleValue
   | GradientValue
   | ImageValue
+  | NumberValue
+  | PositionValue
   | string;
 
 /** A map from dotted token path to the value type the app reads. */
@@ -89,7 +111,10 @@ export type TokenContract = Readonly<Record<string, TokenValue>>;
 
 export type TokenPath<TTokens extends TokenContract> = keyof TTokens & string;
 
-/** Paths whose tokens become CSS custom properties (every kind except IDs; images need the `imageUrl` option). */
+/**
+ * Paths whose tokens become CSS custom properties (every kind except IDs, unless declared with `css`; images need
+ * the `imageUrl` option). An ID declared with `css` is written but isn't listed here, so `cssVar` won't name it.
+ */
 export type CssTokenPath<TTokens extends TokenContract> = {
   [P in TokenPath<TTokens>]: TTokens[P] extends string ? never : P;
 }[TokenPath<TTokens>];
@@ -120,8 +145,12 @@ export const token = Object.freeze({
   gradient: (links: { readonly shape: string; readonly angle: string }): GradientSpec =>
     Object.freeze({ kind: 'gradient', shape: links.shape, angle: links.angle }),
   image: <const TSlot extends ImageSlot>(slot: TSlot): ImageSpec<TSlot> => Object.freeze({ kind: 'image', slot }),
-  id: <const TIds extends readonly [string, ...string[]]>(ids: TIds): IdSpec<TIds[number]> =>
-    Object.freeze({ kind: 'id', ids: Object.freeze([...ids]) }),
+  /** With `{ css: true }`, `toCss` also writes the chosen ID as a custom property. */
+  id: <const TIds extends readonly [string, ...string[]]>(ids: TIds, options: { readonly css?: boolean } = {}): IdSpec<TIds[number]> =>
+    Object.freeze(options.css === true ? { kind: 'id', ids: Object.freeze([...ids]), css: true } : { kind: 'id', ids: Object.freeze([...ids]) }),
+  /** A plain number from `min` to `max` (both finite, `min` below `max`). */
+  number: (range: { readonly min: number; readonly max: number }): NumberSpec => Object.freeze({ kind: 'number', min: range.min, max: range.max }),
+  position: (): PositionSpec => Object.freeze({ kind: 'position' }),
 });
 
 /** The DTCG `$type` each kind maps to. */
@@ -135,4 +164,6 @@ export const DTCG_TYPE_OF: Readonly<Record<TokenKind, string>> = Object.freeze({
   angle: 'number',
   gradient: 'gradient',
   image: 'string',
+  number: 'number',
+  position: 'string',
 });

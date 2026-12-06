@@ -20,7 +20,7 @@ export interface BundleLimits {
 }
 
 export const DEFAULT_BUNDLE_LIMITS: BundleLimits = Object.freeze({
-  maxBundleBytes: 6 * 1024 * 1024,
+  maxBundleBytes: 10 * 1024 * 1024,
   maxThemeBytes: DEFAULT_LIMITS.maxBytes,
   maxImageBytes: 1024 * 1024,
   maxImageSide: 8192,
@@ -62,6 +62,13 @@ const EXTENSIONS: Readonly<Record<ImageSlot, readonly (readonly [string, ImageCo
     ['png', 'image/png'],
     ['webp', 'image/webp'],
   ],
+  'backdrop-narrow': [
+    ['svg', 'image/svg+xml'],
+    ['png', 'image/png'],
+    ['jpg', 'image/jpeg'],
+    ['jpeg', 'image/jpeg'],
+    ['webp', 'image/webp'],
+  ],
 };
 /** Every image file name a bundle may contain (`backdrop.png`, `backdrop-dark.png`, …), with what its bytes must be. */
 const IMAGE_FILES: ReadonlyMap<string, ImageFileSpec> = new Map(
@@ -71,12 +78,13 @@ const IMAGE_FILES: ReadonlyMap<string, ImageFileSpec> = new Map(
     ),
   ),
 );
-/** `theme.json` plus one image per slot and mode: a plain, a light and a dark backdrop and icon. */
+/** `theme.json` plus one image per slot and mode: a plain, a light and a dark backdrop, icon and narrow backdrop. */
 const MAX_ENTRIES = 1 + IMAGE_SLOTS.length * (1 + IMAGE_MODES.length);
 
 /**
  * Unpacks and checks a theme bundle: a `.zip` holding `theme.json`, plus optionally a backdrop
- * (`backdrop.svg|png|jpg|webp`) and an icon (`icon.svg|png|webp`), each either plain or per mode
+ * (`backdrop.svg|png|jpg|webp`), an icon (`icon.svg|png|webp`) and a backdrop for narrow screens
+ * (`backdrop-narrow.svg|png|jpg|webp`), each either plain or per mode
  * (`backdrop-light.png`, `icon-dark.svg`, …). The archive is read in memory and
  * never extracted to disk. Images must match their extension (by their bytes), stay within the size
  * and pixel limits, and SVGs must have no active content (icon-resolver's checks). Never throws for

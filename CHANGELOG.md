@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0
+
+Contrast checks that understand translucent colours, new token kinds, and backdrops that work on phones.
+
+### Added
+- **Contrast over translucent backgrounds:** a contrast pair's `under` may now go with a plain colour background, not only a gradient, and may list several colours (`under: ['color.surface', 'color.background']`) for a background shown in more than one place. A translucent background (or stop) is composited over each, and the lowest ratio counts. `ContrastWarning.under` names the colour it was lowest over, and the message says so.
+- **Colour helpers:** `compositeColor(top, bottom)` and `averageColor(colors)` are exported beside `contrastRatio`, for checks apps make themselves (text on glass over a backdrop, say).
+- **`token.number({ min, max })`:** a plain number in a range (DTCG `number`), written to CSS as a unitless number. Values are `NumberValue`s.
+- **`token.position()`:** a point in a box, `"x% y%"` with each 0 to 100 (DTCG `string`). Values are `PositionValue`s; `POSITION_PATTERN` is exported.
+- **`token.id(ids, { css: true })`:** writes the chosen ID as a custom property too.
+- **Backdrop focus:** the `backdrop` option's `focus` (a position token) is where `cover` crops around and `contain` places the image, instead of the centre.
+- **Narrow backdrops:** a third image slot, `backdrop-narrow` (plain, `-light` and `-dark`, in bundles and as stored images), and the `backdrop` option's `narrowImage` and `narrowWidth` (default 640, exported as `DEFAULT_NARROW_WIDTH`). `toCss` writes the backdrop properties again with the narrow image inside `@media (max-width: <narrowWidth>px)` after each rule that has one.
+
+### Changed
+- **`ThemeContract.contrastPairs[].under` is now a list** (empty for none) instead of a path or `undefined`. Contracts are declared the same way; only code reading resolved pairs needs updating.
+- `under` must name colour tokens (as before), at most 8, without repeats.
+- Bundles may hold up to nine images (ten entries with `theme.json`), and the default archive limit is now 10 MiB.
+- `themeImageNames` also lists the narrow backdrop's names.
+- Runtime size budget raised from 12.5 to 13.5 KiB gzip (now 13.0 KiB), for the new kinds and narrow backdrop CSS.
+
 ## 0.4.0
 
 Light and dark modes can have their own images, and themes can have a single mode.

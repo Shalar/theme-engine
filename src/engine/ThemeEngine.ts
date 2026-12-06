@@ -426,7 +426,9 @@ function lowestContrast(
   unders: readonly ColorValue[],
   underPaths: readonly string[],
 ): { readonly ratio: number; readonly stop: number | undefined; readonly under: string | undefined } {
-  const layers = background instanceof GradientValue ? background.stops.map((stop, index) => ({ color: stop.color, stop: index as number | undefined })) : [{ color: background, stop: undefined }];
+  const layers: readonly { readonly color: ColorValue; readonly stop: number | undefined }[] = background instanceof GradientValue
+    ? background.stops.map((stop, index) => ({ color: stop.color, stop: index }))
+    : [{ color: background, stop: undefined }];
   let lowest: { ratio: number; stop: number | undefined; under: string | undefined } = { ratio: Infinity, stop: undefined, under: undefined };
   for (const layer of layers) {
     const candidates = unders.length === 0

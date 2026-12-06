@@ -40,12 +40,21 @@ export const BACKDROP_LAYOUTS = ['tile', 'cover', 'contain'] as const;
 export type BackdropLayout = (typeof BACKDROP_LAYOUTS)[number];
 /** Custom properties `toCss` derives from the `backdrop` option (before `cssPrefix`). */
 export const BACKDROP_PROPERTIES = ['backdrop-layers', 'backdrop-repeat', 'backdrop-size', 'backdrop-position'] as const;
+/** The default `narrowWidth`: screens up to this many CSS pixels wide get the narrow backdrop. */
+export const DEFAULT_NARROW_WIDTH = 640;
 
 /**
  * Links the tokens that make up the page backdrop. `toCss` then writes `--backdrop-layers` (the image
- * on top of the gradient), `--backdrop-repeat`, `--backdrop-size` and `--backdrop-position`.
+ * on top of the gradient), `--backdrop-repeat`, `--backdrop-size` and `--backdrop-position`, and, when the
+ * theme has a narrow backdrop, the same properties again inside `@media (max-width: <narrowWidth>px)`.
  */
-export interface BackdropOptions<TImagePath extends string = string, TIdPath extends string = string, TDimensionPath extends string = string, TGradientPath extends string = string> {
+export interface BackdropOptions<
+  TImagePath extends string = string,
+  TIdPath extends string = string,
+  TDimensionPath extends string = string,
+  TGradientPath extends string = string,
+  TPositionPath extends string = string,
+> {
   /** An image token for the `backdrop` slot. */
   readonly image?: TImagePath;
   /** An ID token whose IDs are `tile`, `cover` and/or `contain`. Required with `image`. */
@@ -54,6 +63,18 @@ export interface BackdropOptions<TImagePath extends string = string, TIdPath ext
   readonly tileSize?: TDimensionPath;
   /** A gradient token, drawn under the image. */
   readonly gradient?: TGradientPath;
+  /**
+   * A position token: the image's focal point, kept in view when `cover` crops it (and where `contain` places it).
+   * Without it, the image is centred.
+   */
+  readonly focus?: TPositionPath;
+  /**
+   * An image token for the `backdrop-narrow` slot: drawn instead of the backdrop on screens up to `narrowWidth`
+   * pixels wide, with the same layout and focus. Themes set it to `"none"` to keep their backdrop on phones.
+   */
+  readonly narrowImage?: TImagePath;
+  /** The widest screen, in CSS pixels, that gets the narrow backdrop (200 to 2000). Defaults to 640. */
+  readonly narrowWidth?: number;
 }
 
 export interface ContractOptions<
@@ -62,6 +83,7 @@ export interface ContractOptions<
   TGradientPath extends string = string,
   TImagePath extends string = string,
   TDimensionPath extends string = string,
+  TPositionPath extends string = string,
 > {
   /**
    * An ID token whose IDs are `light`, `dark` or `normal`. When set, `toCss` also writes
@@ -73,7 +95,7 @@ export interface ContractOptions<
   /** Default minimum ratio. Defaults to 4.5 (WCAG AA, normal text). */
   readonly minContrast?: number;
   /** The page backdrop: an image, its layout, and a gradient under it. */
-  readonly backdrop?: BackdropOptions<TImagePath, TIdPath, TDimensionPath, TGradientPath>;
+  readonly backdrop?: BackdropOptions<TImagePath, TIdPath, TDimensionPath, TGradientPath, TPositionPath>;
 }
 
 type PathsOfKind<TSpecs extends TokenSpecMap, TKind extends string> = {
@@ -91,6 +113,7 @@ type ColorPathsOf<TSpecs extends TokenSpecMap> = {
 type GradientPathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'gradient'>;
 type ImagePathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'image'>;
 type DimensionPathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'dimension'>;
+type PositionPathsOf<TSpecs extends TokenSpecMap> = PathsOfKind<TSpecs, 'position'>;
 
 /** A contrast pair as the contract resolved it: `under` is always a list (empty for none). */
 export interface ResolvedPair {
@@ -106,6 +129,10 @@ export interface ResolvedBackdrop {
   readonly layout: string | undefined;
   readonly tileSize: string | undefined;
   readonly gradient: string | undefined;
+  readonly focus: string | undefined;
+  readonly narrowImage: string | undefined;
+  /** Always set (the default when the contract has no narrow image). */
+  readonly narrowWidth: number;
 }
 
 /** The app's allowlist of token paths and types. Create it with `defineContract`. */
@@ -241,13 +268,32 @@ export class ThemeContract<TTokens extends TokenContract> {
     if (backdrop.gradient !== undefined && kindOf(backdrop.gradient) !== 'gradient') {
       throw new ThemeConfigError(`backdrop.gradient "${backdrop.gradient}" must be a gradient token.`);
     }
+    if (backdrop.focus !== undefined && kindOf(backdrop.focus) !== 'position') {
+      throw new ThemeConfigError(`backdrop.focus "${backdrop.focus}" must be a position token.`);
+    }
+    const narrowSpec = backdrop.narrowImage === undefined ? undefined : this.specs.get(backdrop.narrowImage);
+    if (backdrop.narrowImage !== undefined && (narrowSpec?.kind !== 'image' || narrowSpec.slot !== 'backdrop-narrow' || backdrop.image === undefined)) {
+      throw new ThemeConfigError(`backdrop.narrowImage "${backdrop.narrowImage}" must be an image token for the "backdrop-narrow" slot, beside backdrop.image.`);
+    }
+    const narrowWidth = backdrop.narrowWidth ?? DEFAULT_NARROW_WIDTH;
+    if (!Number.isInteger(narrowWidth) || narrowWidth < 200 || narrowWidth > 2000) {
+      throw new ThemeConfigError('backdrop.narrowWidth must be a whole number of pixels from 200 to 2000.');
+    }
     for (const name of BACKDROP_PROPERTIES) {
       const other = cssNames.get(name);
       if (other !== undefined) {
         throw new ThemeConfigError(`Token "${other}" maps to "--${name}", which the backdrop option writes.`);
       }
     }
-    return Object.freeze({ image: backdrop.image, layout: backdrop.layout, tileSize: backdrop.tileSize, gradient: backdrop.gradient });
+    return Object.freeze({
+      image: backdrop.image,
+      layout: backdrop.layout,
+      tileSize: backdrop.tileSize,
+      gradient: backdrop.gradient,
+      focus: backdrop.focus,
+      narrowImage: backdrop.narrowImage,
+      narrowWidth,
+    });
   }
 
   private static assertPath(path: string): void {
@@ -269,9 +315,12 @@ export class ThemeContract<TTokens extends TokenContract> {
         throw new ThemeConfigError(`ID ${JSON.stringify(bad)} for "${path}" must use letters, digits, "_" and "-".`);
       }
     }
+    if (spec.kind === 'number' && !(Number.isFinite(spec.min) && Number.isFinite(spec.max) && spec.min < spec.max)) {
+      throw new ThemeConfigError(`Number token "${path}" needs a finite min below a finite max.`);
+    }
     const slots: readonly string[] = IMAGE_SLOTS;
     if (spec.kind === 'image' && !slots.includes(spec.slot)) {
-      throw new ThemeConfigError(`Image token "${path}" must use the slot "backdrop" or "icon".`);
+      throw new ThemeConfigError(`Image token "${path}" must use the slot ${IMAGE_SLOTS.map((slot) => `"${slot}"`).join(', ')}.`);
     }
   }
 
@@ -288,7 +337,7 @@ export class ThemeContract<TTokens extends TokenContract> {
  */
 export function defineContract<const TSpecs extends TokenSpecMap>(
   specs: TSpecs,
-  options: ContractOptions<ColorPathsOf<TSpecs>, IdPathsOf<TSpecs>, GradientPathsOf<TSpecs>, ImagePathsOf<TSpecs>, DimensionPathsOf<TSpecs>> = {},
+  options: ContractOptions<ColorPathsOf<TSpecs>, IdPathsOf<TSpecs>, GradientPathsOf<TSpecs>, ImagePathsOf<TSpecs>, DimensionPathsOf<TSpecs>, PositionPathsOf<TSpecs>> = {},
 ): ThemeContract<TokensOf<TSpecs>> {
   return ThemeContract.create(specs, options);
 }

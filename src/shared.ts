@@ -1,5 +1,5 @@
 // Exports shared by the full engine (index) and the parser-free runtime entry point.
-export { BACKDROP_LAYOUTS, BACKDROP_PROPERTIES, COLOR_SCHEMES, defineContract, DEFAULT_MIN_CONTRAST, ThemeContract } from './contract/ThemeContract.js';
+export { BACKDROP_LAYOUTS, BACKDROP_PROPERTIES, COLOR_SCHEMES, defineContract, DEFAULT_MIN_CONTRAST, DEFAULT_NARROW_WIDTH, ThemeContract } from './contract/ThemeContract.js';
 export type {
   BackdropLayout,
   BackdropOptions,
@@ -24,6 +24,8 @@ export type {
   GradientTokenPath,
   IdSpec,
   ImageSpec,
+  NumberSpec,
+  PositionSpec,
   ResolvedTokens,
   ShadowSpec,
   SpecValue,

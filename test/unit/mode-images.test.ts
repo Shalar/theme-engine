@@ -186,6 +186,9 @@ describe('themeImageNames', () => {
       'theme-ocean-icon',
       'theme-ocean-icon-light',
       'theme-ocean-icon-dark',
+      'theme-ocean-backdrop-narrow',
+      'theme-ocean-backdrop-narrow-light',
+      'theme-ocean-backdrop-narrow-dark',
     ]);
     expect(themeImageNames('ocean').some((name) => themeImageNames('ocean-deep').includes(name))).toBe(false);
   });
