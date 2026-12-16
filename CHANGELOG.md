@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+### Security
+- **icon-resolver 0.4.1:** its private-address check now sees IPv4 inside IPv6 (`[::ffff:127.0.0.1]`, which the URL parser writes as `::ffff:7f00:1`, and the other embeddings). theme-engine itself only uses icon-resolver's image and SVG checks, which are unchanged; the update keeps apps from installing the older version through it.
+
 ## 0.5.0
 
 Contrast checks that understand translucent colours, new token kinds, and backdrops that work on phones.

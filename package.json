@@ -1,6 +1,6 @@
 {
   "name": "@diademwom/theme-engine",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Typed, validated runtime themes from untrusted DTCG 2025.10 JSON, with CSS custom property output.",
   "author": "Shalar",
   "type": "module",
@@ -65,7 +65,7 @@
     "prepublishOnly": "npm run verify"
   },
   "dependencies": {
-    "@diademwom/icon-resolver": "0.3.4",
+    "@diademwom/icon-resolver": "0.4.1",
     "@terrazzo/parser": "2.10.0",
     "fflate": "0.8.3"
   },
